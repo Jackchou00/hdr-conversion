@@ -228,4 +228,4 @@ def test_ios_hdr_screenshot_reconstruction_peak():
         hdr = gainmap_to_hdr(data)
 
     expected_peak = 2.0 ** data["metadata"]["alternate_hdr_headroom"]
-    assert float(hdr["data"].max()) == pytest.approx(expected_peak, rel=0.05)
+    assert float(hdr.data.max()) == pytest.approx(expected_peak, rel=0.05)

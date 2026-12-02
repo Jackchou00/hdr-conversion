@@ -109,24 +109,24 @@ class Image:
         return replace(linear, data=encoded, transfer=transfer)
 
     def to_primaries(self, primaries: Primaries) -> Image:
-        if self.transfer is not Transfer.LINEAR:
-            raise ValueError("primaries conversion requires linear samples")
+        """Convert primaries through linear values, restoring the original transfer."""
         if self.primaries is primaries:
             return self
-        if self.primaries is None:
+        source = self.as_colourspace()
+        if source is None:
             raise ValueError("source primaries are unknown")
-
-        source = colour.RGB_COLOURSPACES[_PRIMARY_TO_COLOURSPACE[self.primaries.value]]
         target = colour.RGB_COLOURSPACES[_PRIMARY_TO_COLOURSPACE[primaries.value]]
+        linear = self.to_linear()
         matrix = colour.matrix_RGB_to_RGB(
             source, target, chromatic_adaptation_transform=None
         )
         data = np.tensordot(
-            np.asarray(self.data, dtype=np.float32),
+            np.asarray(linear.data, dtype=np.float32),
             matrix.T,
             axes=([-1], [0]),
         ).astype(np.float32, copy=False)
-        return replace(self, data=data, primaries=primaries)
+        converted = replace(linear, data=data, primaries=primaries)
+        return converted.to_transfer(self.transfer)
 
 
 __all__ = ["Image", "Primaries", "Transfer", "Usage"]

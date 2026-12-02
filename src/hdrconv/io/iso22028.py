@@ -5,8 +5,8 @@ characteristics (PQ or HLG). The encoded samples can be carried by several
 containers, not only AVIF; the reader dispatches by file suffix.
 
 Public APIs:
-    - `read_22028`: Read a pure HDR image (AVIF/PNG/TIFF) to HDRImage
-    - `write_22028_pq`: Write HDRImage to PQ AVIF
+    - `read_22028`: Read a pure HDR image (AVIF/PNG/TIFF) to Image
+    - `write_22028_pq`: Write Image to PQ AVIF
 """
 
 import inspect
@@ -17,11 +17,37 @@ import numpy as np
 from imagecodecs import avif_decode, avif_encode, imread
 
 from hdrconv.core import (
-    HDRImage,
+    Image,
+    Primaries,
+    Transfer,
+    Usage,
     float32_to_uint16,
     uint8_to_float32,
     uint16_to_float32,
 )
+
+_PRIMARIES_FROM_COLOUR_SPACE = {
+    "bt709": Primaries.SRGB_709,
+    "p3": Primaries.P3_D65,
+    "bt2020": Primaries.BT2020,
+}
+_TRANSFER_FROM_STRING = {
+    "linear": Transfer.LINEAR,
+    "pq": Transfer.PQ,
+    "hlg": Transfer.HLG,
+    "srgb": Transfer.SRGB,
+}
+_PRIMARIES_TO_CODE = {
+    Primaries.SRGB_709: 1,
+    Primaries.P3_D65: 12,
+    Primaries.BT2020: 9,
+}
+_TRANSFER_TO_CODE = {
+    Transfer.SRGB: 1,
+    Transfer.LINEAR: 8,
+    Transfer.PQ: 16,
+    Transfer.HLG: 18,
+}
 
 try:
     _AVIF_ENCODE_SUPPORTS_MATRIX = "matrix" in inspect.signature(avif_encode).parameters
@@ -111,7 +137,7 @@ def _read_generic(path: Path) -> np.ndarray:
 
 def read_22028(
     filepath: str | Path, *, color_space: str, transfer_function: str
-) -> HDRImage:
+) -> Image:
     """Read a pure HDR image carried by an ISO 22028-compatible container.
 
     Args:
@@ -123,7 +149,7 @@ def read_22028(
             ('linear', 'pq', 'hlg', or 'srgb').
 
     Returns:
-        HDRImage dict containing float32 samples in ``[0, 1]`` plus the
+        Image: HDR image with float32 samples in ``[0, 1]`` and the
         caller-supplied color metadata.
 
     Note:
@@ -149,27 +175,23 @@ def read_22028(
             "Expected .avif, .png, .tif, or .tiff."
         )
 
-    return HDRImage(
+    return Image(
         data=image_array,
-        color_space=color_space,
-        transfer_function=transfer_function,
+        usage=Usage.HDR,
+        transfer=_TRANSFER_FROM_STRING[transfer_function],
+        primaries=_PRIMARIES_FROM_COLOUR_SPACE[color_space],
         icc_profile=None,
     )
 
 
-def write_22028_pq(data: HDRImage, filepath: str) -> None:
+def write_22028_pq(data: Image, filepath: str) -> None:
     """Write ISO 22028-5 PQ AVIF file.
 
     Encodes an HDR image to AVIF format with Perceptual Quantizer (PQ)
     transfer function as specified in ISO 22028-5 and SMPTE ST 2084.
 
     Args:
-        data: HDRImage dict with PQ-encoded data. Must contain:
-            - ``data``: float32 array, shape (H, W, 3), range [0, 1].
-            - ``transfer_function``: Transfer function ('pq', 'hlg', etc.).
-            May contain:
-            - ``color_space``: Color primaries ('bt709', 'p3', 'bt2020').
-                Defaults to 'bt2020'.
+        data: PQ-encoded HDR Image. Primaries default to BT.2020 when unknown.
         filepath: Output path for the AVIF file.
 
     Note:
@@ -178,20 +200,13 @@ def write_22028_pq(data: HDRImage, filepath: str) -> None:
 
     See Also:
         - `read_22028`: Read a pure HDR image from AVIF/PNG/TIFF.
-        - ``colour.eotf_inverse(data, 'ITU-R BT.2100 PQ')``: Convert linear
-            HDR to PQ-encoded values (see ``examples/gainmap_to_pq.py``).
+        - `Image.to_transfer`: Encode linear HDR to PQ before writing.
     """
-    # Map color primaries to numeric codes
-    primaries_map = {"bt709": 1, "bt2020": 9, "p3": 12}
-
-    # Map transfer characteristics to numeric codes
-    transfer_map = {"bt709": 1, "linear": 8, "pq": 16, "hlg": 18}
-
-    primaries_code = primaries_map.get(data.get("color_space", "bt2020"), 9)
-    transfer_code = transfer_map.get(data["transfer_function"], 16)
+    primaries_code = _PRIMARIES_TO_CODE.get(data.primaries, 9)
+    transfer_code = _TRANSFER_TO_CODE.get(data.transfer, 16)
 
     # Writer always emits 10-bit PQ samples.
-    pq_f32 = np.clip(np.asarray(data["data"], dtype=np.float32), 0.0, 1.0)
+    pq_f32 = np.clip(np.asarray(data.data, dtype=np.float32), 0.0, 1.0)
     np_array = float32_to_uint16(pq_f32, bitdepth=10)
 
     encode_kwargs = dict(

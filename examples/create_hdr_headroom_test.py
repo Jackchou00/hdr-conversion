@@ -140,7 +140,7 @@ def main() -> None:
     save_preview(baseline_lin, args.preview)
 
     back = read_ultrahdr(str(args.output))
-    reconstructed = gainmap_to_hdr(back)["data"]
+    reconstructed = gainmap_to_hdr(back).data
     samples = []
     for i in range(args.range):
         x = int(round(BAR_X0 + i * (BAR_X1 - BAR_X0) / (args.range - 1)))

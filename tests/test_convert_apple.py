@@ -16,7 +16,7 @@ def _linearize_scalar(x: float) -> float:
     base = np.full((2, 2, 3), code, dtype=np.uint8)
     gainmap = np.zeros((2, 2), dtype=np.uint8)
     hdr = apple_heic_to_hdr({"base": base, "gainmap": gainmap, "headroom": 2.0})
-    return float(hdr["data"][0, 0, 0])
+    return float(hdr.data[0, 0, 0])
 
 
 def test_srgb_white_maps_to_exactly_one():
@@ -30,7 +30,7 @@ def test_srgb_matches_colour_eotf_across_range():
     base = np.stack([codes] * 3, axis=-1)[np.newaxis, ...]  # (1, 256, 3)
     gainmap = np.zeros((1, 256), dtype=np.uint8)
     hdr = apple_heic_to_hdr({"base": base, "gainmap": gainmap, "headroom": 2.0})
-    got = hdr["data"][0, :, 0]
+    got = hdr.data[0, :, 0]
     expected = colour.eotf(codes.astype(np.float64) / 255.0, "sRGB")
     np.testing.assert_allclose(got, expected, atol=1e-6)
 
@@ -52,4 +52,4 @@ def test_gainmap_hw1_matches_2d_result():
     gainmap_2d = rng.integers(0, 256, size=(4, 4), dtype=np.uint8)
     hdr_2d = apple_heic_to_hdr(_make_data(gainmap_2d))
     hdr_3d = apple_heic_to_hdr(_make_data(gainmap_2d[..., np.newaxis]))
-    np.testing.assert_array_equal(hdr_2d["data"], hdr_3d["data"])
+    np.testing.assert_array_equal(hdr_2d.data, hdr_3d.data)

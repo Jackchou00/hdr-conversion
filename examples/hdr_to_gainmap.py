@@ -9,6 +9,7 @@ import argparse
 import numpy as np
 
 from hdrconv import convert, io
+from hdrconv.core import Image, Primaries, Transfer, Usage
 
 
 def main():
@@ -23,11 +24,12 @@ def main():
     # Rotate CW 90.
     p3_lin_rgb = np.rot90(p3_lin_rgb, k=-1)
 
-    hdr = {
-        "data": p3_lin_rgb,
-        "color_space": "p3",
-        "transfer_function": "linear",
-    }
+    hdr = Image(
+        data=p3_lin_rgb,
+        usage=Usage.HDR,
+        transfer=Transfer.LINEAR,
+        primaries=Primaries.P3_D65,
+    )
 
     print(f"  Linear range: [{p3_lin_rgb.min():.4f}, {p3_lin_rgb.max():.4f}]")
 
