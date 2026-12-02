@@ -13,14 +13,16 @@ from hdrconv import convert, io
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.strip().splitlines()[0])
-    parser.add_argument("input_path", help="Input PQ AVIF")
+    parser.add_argument("input_path", help="Input PQ HDR image (AVIF/PNG/TIFF)")
     parser.add_argument("icc_path", help="BT.2020 ICC")
     parser.add_argument("output_path", help="ISO 21496-1 JPEG output")
     args = parser.parse_args()
 
-    # Step 1: Read PQ AVIF
-    print("Reading PQ AVIF file...")
-    pq_data = io.read_22028_pq(args.input_path)
+    # Step 1: Read pure PQ HDR data
+    print("Reading PQ HDR file...")
+    pq_data = io.read_22028(
+        args.input_path, color_space="bt2020", transfer_function="pq"
+    )
 
     print(f"  PQ data shape: {pq_data['data'].shape}")
     print(f"  Color space: {pq_data['color_space']}")

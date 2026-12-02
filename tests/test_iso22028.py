@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 from imagecodecs import avif_encode
 
-from hdrconv.io.iso22028 import read_22028_pq, write_22028_pq
+from hdrconv.io.iso22028 import read_22028, write_22028_pq
 
 IMAGES_DIR = Path(__file__).resolve().parents[1] / "images"
 
@@ -36,24 +36,10 @@ def test_read_scales_white_by_actual_bit_depth(tmp_path, bits):
     path = tmp_path / f"white_{bits}.avif"
     path.write_bytes(_encode_avif(array, bits))
 
-    img = read_22028_pq(str(path))
+    img = read_22028(str(path), color_space="bt2020", transfer_function="pq")
 
     assert img["data"].dtype == np.float32
     assert img["data"].max() == pytest.approx(1.0, abs=0.01)
-
-
-@pytest.mark.parametrize(
-    "primaries,expected",
-    [(1, "bt709"), (12, "p3"), (9, "bt2020")],
-)
-def test_read_parses_nclx_primaries(tmp_path, primaries, expected):
-    array = np.full((8, 8, 3), 512, dtype=np.uint16)
-    path = tmp_path / f"primaries_{primaries}.avif"
-    path.write_bytes(_encode_avif(array, 10, primaries=primaries))
-
-    img = read_22028_pq(str(path))
-
-    assert img["color_space"] == expected
 
 
 @pytest.mark.skipif(
@@ -61,7 +47,11 @@ def test_read_parses_nclx_primaries(tmp_path, primaries, expected):
     reason="sample images directory not available",
 )
 def test_read_sample_file():
-    img = read_22028_pq(str(IMAGES_DIR / "iso22028.avif"))
+    img = read_22028(
+        str(IMAGES_DIR / "iso22028.avif"),
+        color_space="bt2020",
+        transfer_function="pq",
+    )
     # 10-bit sample file: values unchanged by the bit-depth parsing.
     assert img["data"].dtype == np.float32
     assert img["data"].max() == pytest.approx(813 / 1023, abs=1e-6)
@@ -120,7 +110,7 @@ def test_write_read_roundtrip(tmp_path):
     path = tmp_path / "roundtrip.avif"
     write_22028_pq(data, str(path))
 
-    img = read_22028_pq(str(path))
+    img = read_22028(str(path), color_space="p3", transfer_function="pq")
 
     assert img["color_space"] == "p3"
     np.testing.assert_allclose(img["data"], original, atol=0.02)

@@ -72,7 +72,7 @@ Reading and writing functions:
 
 - `read_21496()` (JPEG, HEIF, AVIF) / `write_21496()` (JPEG)
 - `read_ultrahdr()` / `write_ultrahdr()`
-- `read_22028_pq()` / `write_22028_pq()`
+- `read_22028()` (AVIF/PNG/TIFF) / `write_22028_pq()`
 - `read_apple_heic()` (Experimental)
 - `read_ios_hdr_screenshot()` (Experimental)
 

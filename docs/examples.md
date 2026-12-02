@@ -122,8 +122,10 @@ import hdrconv.convert as convert
 
 import colour
 
-# Read PQ AVIF
-pq_data = io.read_22028_pq("image.avif")
+# Read pure PQ HDR data; color metadata is caller-supplied
+pq_data = io.read_22028(
+    "image.avif", color_space="bt2020", transfer_function="pq"
+)
 
 # Convert PQ to linear HDR (reference white: 203 nits)
 linear_hdr = colour.eotf(pq_data["data"], function="ITU-R BT.2100 PQ") / 203.0
