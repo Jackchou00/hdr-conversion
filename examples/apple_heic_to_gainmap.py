@@ -35,7 +35,7 @@ def main():
     print("\nApplying Apple gain map...")
     hdr = convert.apple_heic_to_hdr(heic_data)
 
-    print(f"  HDR shape: {hdr['data'].shape}")
+    print(f"  HDR shape: {hdr.data.shape}")
 
     # Step 3: Load Display P3 ICC profile
     print("\nLoading Display P3 ICC profile...")

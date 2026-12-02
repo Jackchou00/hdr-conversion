@@ -7,7 +7,7 @@ Apple's HDR format uses a single-channel gain map with the formula:
     hdr_rgb = sdr_rgb * (1.0 + (headroom - 1.0) * gainmap)
 
 Public APIs:
-    - `apple_heic_to_hdr`: Convert AppleHeicData to HDRImage
+    - `apple_heic_to_hdr`: Convert AppleHeicData to linear Image
 
 See Also:
     Apple Developer Documentation:
@@ -17,12 +17,12 @@ See Also:
 from __future__ import annotations
 
 import numpy as np
-from PIL import Image
+from PIL import Image as PILImage
 
-from hdrconv.core import AppleHeicData, HDRImage
+from hdrconv.core import AppleHeicData, Image, Primaries, Transfer, Usage
 
 
-def apple_heic_to_hdr(data: AppleHeicData) -> HDRImage:
+def apple_heic_to_hdr(data: AppleHeicData) -> Image:
     """Convert Apple HEIC gain map data to linear HDR.
 
     Applies Apple's proprietary gain map formula to reconstruct the HDR image
@@ -40,11 +40,8 @@ def apple_heic_to_hdr(data: AppleHeicData) -> HDRImage:
             - `headroom`: Peak luminance multiplier.
 
     Returns:
-        HDRImage dict with the following keys:
-        - ``data`` (np.ndarray): Linear HDR array, float32, shape (H, W, 3).
-        - ``color_space`` (str): 'p3' (Display P3, Apple's default).
-        - ``transfer_function`` (str): 'linear'.
-        - ``icc_profile`` (bytes | None): Source base-image ICC profile.
+        Image: Linear HDR image with Display P3 primaries and the source ICC
+        profile, if present.
 
     Note:
         The gain map is upscaled from 1/4 resolution using bilinear interpolation.
@@ -65,8 +62,8 @@ def apple_heic_to_hdr(data: AppleHeicData) -> HDRImage:
             gain_map = gain_map[..., 0]
 
         gain_map_resized = np.array(
-            Image.fromarray(gain_map).resize(
-                (base_image.shape[1], base_image.shape[0]), Image.BICUBIC
+            PILImage.fromarray(gain_map).resize(
+                (base_image.shape[1], base_image.shape[0]), PILImage.BICUBIC
             )
         )
 
@@ -104,9 +101,10 @@ def apple_heic_to_hdr(data: AppleHeicData) -> HDRImage:
 
     hdr_linear = apply_gain_map(data["base"], data["gainmap"], data["headroom"])
 
-    return HDRImage(
+    return Image(
         data=hdr_linear,
-        color_space="p3",  # Apple uses Display P3
-        transfer_function="linear",
+        usage=Usage.HDR,
+        transfer=Transfer.LINEAR,
+        primaries=Primaries.P3_D65,
         icc_profile=data.get("icc_profile"),
     )

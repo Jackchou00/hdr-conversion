@@ -1,15 +1,13 @@
 """
 Example: ISO 21496-1 Gainmap to PQ AVIF conversion
 
-This example demonstrates the new direct API for converting
-between HDR formats with full control over each step.
+This example demonstrates direct conversion between HDR formats.
 """
 
 import argparse
 
-import colour
-
 from hdrconv import convert, io
+from hdrconv.core import Transfer
 
 
 def main():
@@ -30,25 +28,20 @@ def main():
     print("\nConverting Gainmap to linear HDR...")
     hdr = convert.gainmap_to_hdr(gainmap_data)
 
-    print(f"  HDR shape: {hdr['data'].shape}")
-    print(f"  HDR dtype: {hdr['data'].dtype}")
-    print(f"  Value range: [{hdr['data'].min():.4f}, {hdr['data'].max():.4f}]")
+    print(f"  HDR shape: {hdr.data.shape}")
+    print(f"  HDR dtype: {hdr.data.dtype}")
+    print(f"  Value range: [{hdr.data.min():.4f}, {hdr.data.max():.4f}]")
 
     # Step 3: Apply PQ transfer function
     print("\nApplying PQ transfer function...")
-    pq_encoded = colour.eotf_inverse(hdr["data"] * 203.0, function="ITU-R BT.2100 PQ")
+    pq_image = hdr.to_transfer(Transfer.PQ)
+    pq_encoded = pq_image.data
 
     print(f"  PQ range: [{pq_encoded.min():.4f}, {pq_encoded.max():.4f}]")
 
     # Step 4: Write as ISO 22028-5 PQ AVIF
     print("\nWriting PQ AVIF...")
-    pq_data = {
-        "data": pq_encoded,
-        "color_space": "bt2020",
-        "transfer_function": "pq",
-        "icc_profile": None,
-    }
-    io.write_22028_pq(pq_data, args.output_path)
+    io.write_22028_pq(pq_image, args.output_path)
 
     print("✓ Conversion complete!")
     print(f"\nOutput: {args.output_path}")

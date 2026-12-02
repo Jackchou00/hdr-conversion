@@ -5,7 +5,7 @@ This module contains the TypedDict-based structures used across the library.
 
 from __future__ import annotations
 
-from typing import NotRequired, Required, TypedDict, Union
+from typing import NotRequired, TypedDict, Union
 
 import numpy as np
 
@@ -81,35 +81,6 @@ class GainmapImage(TypedDict):
     gainmap_bit_depth: NotRequired[int]
 
 
-class HDRImage(TypedDict):
-    """HDR image representation with color metadata.
-
-    Contains linear or transfer-encoded RGB data with associated color space
-    and transfer function information for proper display and conversion.
-
-    Required Attributes:
-        data: Image data array, float32, shape (H, W, 3).
-            For linear transfer: values in linear light, range [0, peak_luminance/reference_white].
-            For PQ transfer: values in range [0, 1] representing 0-10000 nits.
-            For HLG transfer: values in range [0, 1] representing scene-referred light.
-        transfer_function: Transfer function applied to the data.
-            Options: 'linear', 'pq' (SMPTE ST 2084), 'hlg' (ITU-R BT.2100), 'srgb'.
-
-    Optional Attributes:
-        color_space: Color primaries identifier.
-            Options: 'bt709' (Rec. 709), 'p3' (Display P3), 'bt2020' (Rec. 2020).
-        icc_profile: ICC profile bytes for custom color space definition.
-
-    See Also:
-        - `gainmap_to_hdr`: Create HDRImage from GainmapImage.
-    """
-
-    data: Required[np.ndarray]
-    transfer_function: Required[str]
-    color_space: NotRequired[str]
-    icc_profile: NotRequired[bytes | None]
-
-
 class AppleHeicData(TypedDict):
     """Apple HEIC HDR image data structure.
 
@@ -128,7 +99,7 @@ class AppleHeicData(TypedDict):
 
     See Also:
         - `read_apple_heic`: Read AppleHeicData from HEIC file.
-        - `apple_heic_to_hdr`: Convert AppleHeicData to linear HDRImage.
+        - `apple_heic_to_hdr`: Convert AppleHeicData to linear Image.
     """
 
     base: np.ndarray

@@ -5,11 +5,12 @@ Demonstrates reading Apple's HDR format and converting to standard PQ AVIF.
 """
 
 import argparse
+from dataclasses import replace
 
-import colour
 import numpy as np
 
 from hdrconv import convert, identify, io
+from hdrconv.core import Primaries, Transfer
 
 
 def main():
@@ -35,30 +36,17 @@ def main():
     print("\nApplying Apple gain map...")
     hdr = convert.apple_heic_to_hdr(heic_data)
 
-    print(f"  HDR shape: {hdr['data'].shape}")
-    print(f"  Color space: {hdr['color_space']}")  # Display P3
+    print(f"  HDR shape: {hdr.data.shape}")
+    print(f"  Color space: {hdr.primaries}")  # Display P3
 
-    # Step 3: Convert color space from P3 to BT.2020
-    print("\nConverting P3 -> BT.2020...")
-    hdr_bt2020 = colour.RGB_to_RGB(
-        hdr["data"], input_colourspace="Display P3", output_colourspace="ITU-R BT.2020"
-    )
-
-    # Step 4: Apply PQ
-    print("\nApplying PQ transfer function...")
-    hdr_bt2020 = np.clip(hdr_bt2020, 0.0, np.inf)  # Ensure no negative values before PQ
-    pq_encoded = colour.eotf_inverse(hdr_bt2020 * 203.0, function="ITU-R BT.2100 PQ")
-    pq_encoded = np.clip(pq_encoded, 0.0, 1.0)  # Ensure values are in [0, 1]
+    # Step 3 + 4: Convert P3 -> BT.2020 and apply PQ
+    print("\nConverting P3 -> BT.2020 and applying PQ...")
+    hdr = replace(hdr, data=np.clip(hdr.data, 0.0, None))
+    pq_image = hdr.to_primaries(Primaries.BT2020).to_transfer(Transfer.PQ)
 
     # Step 5: Write as PQ AVIF
     print("\nWriting PQ AVIF...")
-    pq_data = {
-        "data": pq_encoded,
-        "color_space": "bt2020",
-        "transfer_function": "pq",
-        "icc_profile": None,
-    }
-    io.write_22028_pq(pq_data, args.output_path)
+    io.write_22028_pq(pq_image, args.output_path)
 
     print("✓ Conversion complete!")
     print(f"\nOutput: {args.output_path}")

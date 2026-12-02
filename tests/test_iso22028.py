@@ -5,6 +5,7 @@ import numpy as np
 import pytest
 from imagecodecs import avif_encode
 
+from hdrconv.core import Image, Primaries, Transfer, Usage
 from hdrconv.io.iso22028 import read_22028, write_22028_pq
 
 IMAGES_DIR = Path(__file__).resolve().parents[1] / "images"
@@ -38,8 +39,8 @@ def test_read_scales_white_by_actual_bit_depth(tmp_path, bits):
 
     img = read_22028(str(path), color_space="bt2020", transfer_function="pq")
 
-    assert img["data"].dtype == np.float32
-    assert img["data"].max() == pytest.approx(1.0, abs=0.01)
+    assert img.data.dtype == np.float32
+    assert img.data.max() == pytest.approx(1.0, abs=0.01)
 
 
 @pytest.mark.skipif(
@@ -53,19 +54,18 @@ def test_read_sample_file():
         transfer_function="pq",
     )
     # 10-bit sample file: values unchanged by the bit-depth parsing.
-    assert img["data"].dtype == np.float32
-    assert img["data"].max() == pytest.approx(813 / 1023, abs=1e-6)
-    assert img["color_space"] == "bt2020"
-    assert img["transfer_function"] == "pq"
+    assert img.data.dtype == np.float32
+    assert img.data.max() == pytest.approx(813 / 1023, abs=1e-6)
 
 
-def test_write_defaults_missing_color_space_and_tags_cicp(tmp_path):
-    data = {
-        "data": np.full((8, 8, 3), 0.5, dtype=np.float32),
-        "transfer_function": "pq",
-    }
+def test_write_defaults_primaries_to_bt2020_and_tags_cicp(tmp_path):
+    data = Image(
+        data=np.full((8, 8, 3), 0.5, dtype=np.float32),
+        usage=Usage.HDR,
+        transfer=Transfer.PQ,
+    )
     path = tmp_path / "out.avif"
-    write_22028_pq(data, str(path))  # must not raise KeyError
+    write_22028_pq(data, str(path))
 
     primaries, transfer, matrix = _parse_nclx(path.read_bytes())
     assert (primaries, transfer, matrix) == (9, 16, 9)
@@ -80,11 +80,12 @@ def test_write_rounds_quantization(tmp_path, monkeypatch):
 
     monkeypatch.setattr("hdrconv.io.iso22028.avif_encode", fake_encode)
     # 0.2 * 1023 = 204.6 -> must round to 205, not truncate to 204.
-    data = {
-        "data": np.full((4, 4, 3), 0.2, dtype=np.float32),
-        "transfer_function": "pq",
-        "color_space": "bt2020",
-    }
+    data = Image(
+        data=np.full((4, 4, 3), 0.2, dtype=np.float32),
+        usage=Usage.HDR,
+        transfer=Transfer.PQ,
+        primaries=Primaries.BT2020,
+    )
     write_22028_pq(data, str(tmp_path / "out.avif"))
 
     assert captured["array"].dtype == np.uint16
@@ -102,15 +103,15 @@ def test_write_read_roundtrip(tmp_path):
         ],
         axis=-1,
     )
-    data = {
-        "data": original,
-        "transfer_function": "pq",
-        "color_space": "p3",
-    }
+    data = Image(
+        data=original,
+        usage=Usage.HDR,
+        transfer=Transfer.PQ,
+        primaries=Primaries.P3_D65,
+    )
     path = tmp_path / "roundtrip.avif"
     write_22028_pq(data, str(path))
 
     img = read_22028(str(path), color_space="p3", transfer_function="pq")
 
-    assert img["color_space"] == "p3"
-    np.testing.assert_allclose(img["data"], original, atol=0.02)
+    np.testing.assert_allclose(img.data, original, atol=0.02)

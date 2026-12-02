@@ -54,7 +54,7 @@ Data structures for HDR representation:
 
 - `GainmapImage` - Baseline + gainmap + metadata
 - `GainmapMetadata` - ISO 21496-1 parameters
-- `HDRImage` - Linear RGB + metadata
+- `Image` - Array + color/sample metadata
 - `AppleHeicData` - Apple format data
 
 ### Conversion (`hdrconv.convert`)

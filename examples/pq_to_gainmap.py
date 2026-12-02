@@ -24,9 +24,9 @@ def main():
         args.input_path, color_space="bt2020", transfer_function="pq"
     )
 
-    print(f"  PQ data shape: {pq_data['data'].shape}")
-    print(f"  Color space: {pq_data['color_space']}")
-    print(f"  Transfer: {pq_data['transfer_function']}")
+    print(f"  PQ data shape: {pq_data.data.shape}")
+    print(f"  Color space: {pq_data.primaries}")
+    print(f"  Transfer: {pq_data.transfer}")
 
     # Step 2: Convert HDR to Gainmap (baseline is auto-generated, sRGB-encoded)
     with open(args.icc_path, "rb") as f:

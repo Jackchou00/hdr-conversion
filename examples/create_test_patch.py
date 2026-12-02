@@ -4,7 +4,7 @@ import colour
 import numpy as np
 
 from hdrconv import convert, io
-from hdrconv.core import HDRImage
+from hdrconv.core import Image, Transfer, Usage
 
 
 def main():
@@ -38,9 +38,11 @@ def main():
         output_colourspace="ITU-R BT.2020",
     )
 
-    hdr_image: HDRImage = {
-        "data": alternate_image,
-    }
+    hdr_image = Image(
+        data=alternate_image,
+        usage=Usage.HDR,
+        transfer=Transfer.LINEAR,
+    )
 
     gainmap_full_image = convert.hdr_to_gainmap(hdr_image, baseline_image_bt2020)
 

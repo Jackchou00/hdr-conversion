@@ -106,7 +106,7 @@ def write_variant(
     write_21496(gainmap, str(output))
 
     back = read_21496(str(output))
-    reconstructed = gainmap_to_hdr(back)["data"]
+    reconstructed = gainmap_to_hdr(back).data
     values = [float(reconstructed[y, x].mean()) for x, y in patch_centers()]
     print(f"output: {output}")
     print(f"use_base_colour_space: {back['metadata']['use_base_colour_space']}")

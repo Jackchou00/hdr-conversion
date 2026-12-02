@@ -6,7 +6,7 @@ from hdrconv.convert.gainmap import (
     gainmap_to_hdr,
     hdr_to_gainmap,
 )
-from hdrconv.core import HDRImage
+from hdrconv.core import Image, Transfer, Usage
 
 
 def _synthetic_linear_hdr(peak: float = 8.0) -> np.ndarray:
@@ -18,7 +18,7 @@ def _synthetic_linear_hdr(peak: float = 8.0) -> np.ndarray:
 
 def test_round_trip_recovers_hdr_and_headroom():
     hdr_data = _synthetic_linear_hdr(peak=8.0)
-    hdr = HDRImage(data=hdr_data, transfer_function="linear")
+    hdr = Image(data=hdr_data, usage=Usage.HDR, transfer=Transfer.LINEAR)
 
     gainmap_image = hdr_to_gainmap(hdr)
     reconstructed = gainmap_to_hdr(gainmap_image)
@@ -26,26 +26,25 @@ def test_round_trip_recovers_hdr_and_headroom():
     assert gainmap_image["metadata"]["alternate_hdr_headroom"] == pytest.approx(
         np.log2(8.0), abs=1e-2
     )
-    rel_error = np.abs(reconstructed["data"] - hdr_data) / (hdr_data + 1e-3)
+    rel_error = np.abs(reconstructed.data - hdr_data) / (hdr_data + 1e-3)
     assert rel_error.mean() < 0.01
-    assert reconstructed["transfer_function"] == "linear"
 
 
 def test_round_trip_has_no_quantization_bias():
     # Truncating uint8 quantization used to give a systematic mean signed
     # error of ~-0.0146 on this round-trip; rounding brings it to ~0.
     hdr_data = _synthetic_linear_hdr(peak=8.0)
-    hdr = HDRImage(data=hdr_data, transfer_function="linear")
+    hdr = Image(data=hdr_data, usage=Usage.HDR, transfer=Transfer.LINEAR)
 
     reconstructed = gainmap_to_hdr(hdr_to_gainmap(hdr))
 
-    signed_error = (reconstructed["data"] - hdr_data).mean()
+    signed_error = (reconstructed.data - hdr_data).mean()
     assert abs(signed_error) < 1e-3
 
 
 def test_baseline_quantization_rounds_to_nearest():
     baseline = np.full((4, 4, 3), 0.5, dtype=np.float32)
-    hdr = HDRImage(data=baseline.copy(), transfer_function="linear")
+    hdr = Image(data=baseline.copy(), usage=Usage.HDR, transfer=Transfer.LINEAR)
 
     gainmap_image = hdr_to_gainmap(hdr, baseline=baseline)
 

@@ -14,7 +14,7 @@ See Also:
 from __future__ import annotations
 
 import warnings
-from typing import Any, Literal
+from typing import Literal
 
 import cv2
 import numpy as np
@@ -22,9 +22,7 @@ import numpy as np
 from hdrconv.core import (
     GainmapImage,
     GainmapMetadata,
-    HDRImage,
     Image,
-    Primaries,
     Transfer,
     Usage,
     float32_to_uint8,
@@ -64,42 +62,6 @@ def _normalize_sample_array(
     if arr.dtype == np.uint16:
         return uint16_to_float32(arr, bit_depth)
     raise TypeError(f"{field_name} must be uint8, uint16 or float, got {arr.dtype}.")
-
-
-_PRIMARIES_FROM_COLOUR_SPACE = {
-    "bt709": Primaries.SRGB_709,
-    "srgb": Primaries.SRGB_709,
-    "p3": Primaries.P3_D65,
-    "bt2020": Primaries.BT2020,
-}
-_COLOUR_SPACE_FROM_PRIMARIES = {
-    Primaries.SRGB_709: "bt709",
-    Primaries.P3_D65: "p3",
-    Primaries.BT2020: "bt2020",
-}
-
-
-def _as_image(value: Any, usage: Usage) -> Image:
-    """Coerce an `Image` or `HDRImage` dict, requiring an explicit transfer."""
-    if isinstance(value, Image):
-        return value
-
-    if "transfer_function" not in value:
-        raise ValueError(
-            "HDR input must declare transfer_function ('linear', 'pq', 'hlg' or "
-            "'srgb'); it cannot be assumed."
-        )
-
-    primaries_name = value.get("color_space")
-    return Image(
-        data=value["data"],
-        usage=usage,
-        transfer=Transfer(value["transfer_function"]),
-        primaries=(
-            _PRIMARIES_FROM_COLOUR_SPACE.get(primaries_name) if primaries_name else None
-        ),
-        icc_profile=value.get("icc_profile"),
-    )
 
 
 def _decode_baseline(data: GainmapImage) -> Image:
@@ -267,7 +229,7 @@ def _resize_gainmap_array(
 def gainmap_to_hdr(
     data: GainmapImage,
     gainmap_resize_method: GainmapResizeMethod = "shepard",
-) -> HDRImage:
+) -> Image:
     """Convert ISO 21496-1 Gainmap to linear HDR image.
 
     Applies the gainmap to the baseline image to reconstruct the alternate
@@ -282,12 +244,8 @@ def gainmap_to_hdr(
         gainmap_resize_method: Method used when gainmap and baseline dimensions differ.
             ``"shepard"`` matches libultrahdr's 4-neighbour inverse-distance weighting.
     Returns:
-        HDRImage dict with the following keys:
-        - ``data`` (np.ndarray): Linear HDR array, float32, shape (H, W, 3).
-        - ``transfer_function`` (str): Always 'linear'.
-        - ``icc_profile`` (bytes | None): ICC profile describing the working
-          color space of the reconstruction. ``color_space`` is set when the
-          profile's primaries can be inferred.
+        Image: Linear HDR image whose ICC profile and primaries describe the
+        reconstruction color space.
 
     See Also:
         - `hdr_to_gainmap`: Inverse operation, create gainmap from HDR.
@@ -362,18 +320,17 @@ def gainmap_to_hdr(
     hdr_linear = gainmap_linear * (linear_baseline + baseline_offset) - alternate_offset
     hdr_linear = np.clip(hdr_linear, 0.0, None).astype(np.float32, copy=False)
 
-    result = HDRImage(
+    return Image(
         data=hdr_linear,
-        transfer_function="linear",
+        usage=Usage.HDR,
+        transfer=Transfer.LINEAR,
+        primaries=output_primaries,
         icc_profile=output_icc,
     )
-    if output_primaries is not None:
-        result["color_space"] = _COLOUR_SPACE_FROM_PRIMARIES[output_primaries]
-    return result
 
 
 def hdr_to_gainmap(
-    hdr: Image | HDRImage,
+    hdr: Image,
     baseline: Image | np.ndarray | None = None,
     icc_profile: bytes | None = None,
     gamma: float = 1.0,
@@ -384,25 +341,25 @@ def hdr_to_gainmap(
     ``linear`` is used as-is. 1.0 = 203 nit reference white.
 
     Args:
-        hdr: ``Image`` or ``HDRImage``; dicts must set ``transfer_function``.
+        hdr: Linear or transfer-encoded HDR image.
         baseline: Optional SDR baseline. Omitted means the clipped HDR image.
         icc_profile: ICC profile to embed for the generated baseline.
         gamma: Gainmap encoding gamma.
 
     Raises:
-        ValueError: A dict input omits ``transfer_function`` or names an
-            unknown transfer function.
+        TypeError: ``hdr`` is not an ``Image``.
     """
-    hdr_image = _as_image(hdr, Usage.HDR)
-    hdr_data = hdr_image.to_linear().data
+    if not isinstance(hdr, Image):
+        raise TypeError("hdr must be an Image.")
+    hdr_data = hdr.to_linear().data
 
     if baseline is None:
         base_image = Image(
             data=np.clip(hdr_data, 0.0, 1.0),
             usage=Usage.SDR,
-            primaries=hdr_image.primaries,
+            primaries=hdr.primaries,
             transfer=Transfer.LINEAR,
-            icc_profile=icc_profile or hdr_image.icc_profile,
+            icc_profile=icc_profile or hdr.icc_profile,
         )
     elif isinstance(baseline, Image):
         base_image = baseline
@@ -410,9 +367,9 @@ def hdr_to_gainmap(
         base_image = Image(
             data=np.asarray(baseline, dtype=np.float32),
             usage=Usage.SDR,
-            primaries=hdr_image.primaries,
+            primaries=hdr.primaries,
             transfer=Transfer.LINEAR,
-            icc_profile=icc_profile or hdr_image.icc_profile,
+            icc_profile=icc_profile or hdr.icc_profile,
         )
 
     base_transfer = base_image.transfer
@@ -424,7 +381,7 @@ def hdr_to_gainmap(
         base_linear = Image(
             data=base_linear.data,
             usage=Usage.SDR,
-            primaries=hdr_image.primaries,
+            primaries=hdr.primaries,
             transfer=Transfer.LINEAR,
             icc_profile=base_image.icc_profile,
         )
@@ -443,7 +400,7 @@ def hdr_to_gainmap(
                 stacklevel=2,
             )
             base_icc = None
-    target_primaries = hdr_image.primaries or base_linear.primaries
+    target_primaries = hdr.primaries or base_linear.primaries
     use_base_colour_space = True
     alternate_icc = base_icc
     ratio_baseline = np.clip(base_linear.data, 0.0, 1.0)
@@ -457,7 +414,7 @@ def hdr_to_gainmap(
             base_linear.to_primaries(target_primaries).data, 0.0, 1.0
         )
         use_base_colour_space = False
-        alternate_icc = hdr_image.icc_profile
+        alternate_icc = hdr.icc_profile
         if alternate_icc is None:
             warnings.warn(
                 "HDR and baseline primaries differ but HDR has no ICC profile; "
