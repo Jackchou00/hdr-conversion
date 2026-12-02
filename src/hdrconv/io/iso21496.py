@@ -1221,8 +1221,8 @@ def read_21496(filepath: str) -> GainmapImage:
 def write_21496(
     data: GainmapImage,
     filepath: str,
-    baseline_quality: int = 95,
-    gainmap_quality: int = 95,
+    baseline_quality: int = 100,
+    gainmap_quality: int = 100,
 ) -> None:
     """Write ISO 21496-1 Gainmap JPEG file.
 
@@ -1237,8 +1237,8 @@ def write_21496(
             - ``baseline_icc``: Optional ICC profile for baseline.
             - ``gainmap_icc``: Optional ICC profile for gainmap.
         filepath: Output path for the JPEG file.
-        baseline_quality: JPEG quality for baseline image (1-100, default 95).
-        gainmap_quality: JPEG quality for gainmap image (1-100, default 95).
+        baseline_quality: JPEG quality for baseline image (1-100, default 100).
+        gainmap_quality: JPEG quality for gainmap image (1-100, default 100).
 
     Raises:
         RuntimeError: If file writing fails.
@@ -1246,7 +1246,7 @@ def write_21496(
     Note:
         The output file structure places the baseline image first with an
         MPF index, followed by the gainmap with ISO 21496-1 metadata.
-        JPEG quality is set to 95 with 4:4:4 chroma subsampling.
+        JPEG quality is set to 100 with 4:4:4 chroma subsampling.
 
     See Also:
         - `read_21496`: Read ISO 21496-1 Gainmap JPEG.
