@@ -80,14 +80,21 @@ _COLOUR_SPACE_FROM_PRIMARIES = {
 
 
 def _as_image(value: Any, usage: Usage) -> Image:
+    """Coerce an `Image` or `HDRImage` dict, requiring an explicit transfer."""
     if isinstance(value, Image):
         return value
+
+    if "transfer_function" not in value:
+        raise ValueError(
+            "HDR input must declare transfer_function ('linear', 'pq', 'hlg' or "
+            "'srgb'); it cannot be assumed."
+        )
 
     primaries_name = value.get("color_space")
     return Image(
         data=value["data"],
         usage=usage,
-        transfer=Transfer(value.get("transfer_function", "linear")),
+        transfer=Transfer(value["transfer_function"]),
         primaries=(
             _PRIMARIES_FROM_COLOUR_SPACE.get(primaries_name) if primaries_name else None
         ),
@@ -371,14 +378,22 @@ def hdr_to_gainmap(
     icc_profile: bytes | None = None,
     gamma: float = 1.0,
 ) -> GainmapImage:
-    """Convert linear HDR to gainmap, converting primaries when needed."""
-    hdr_image = _as_image(hdr, Usage.HDR)
-    if hdr_image.transfer is not Transfer.LINEAR:
-        raise ValueError(
-            "hdr_to_gainmap requires linear HDR data, got "
-            f"transfer_function={hdr_image.transfer.value!r}."
-        )
+    """Convert HDR to gainmap, converting primaries when needed.
 
+    Encoded samples (``pq``, ``hlg``, ``srgb``) are linearized internally;
+    ``linear`` is used as-is. 1.0 = 203 nit reference white.
+
+    Args:
+        hdr: ``Image`` or ``HDRImage``; dicts must set ``transfer_function``.
+        baseline: Optional SDR baseline. Omitted means the clipped HDR image.
+        icc_profile: ICC profile to embed for the generated baseline.
+        gamma: Gainmap encoding gamma.
+
+    Raises:
+        ValueError: A dict input omits ``transfer_function`` or names an
+            unknown transfer function.
+    """
+    hdr_image = _as_image(hdr, Usage.HDR)
     hdr_data = hdr_image.to_linear().data
 
     if baseline is None:
@@ -401,6 +416,9 @@ def hdr_to_gainmap(
         )
 
     base_transfer = base_image.transfer
+    storage_transfer = (
+        base_transfer if base_transfer is not Transfer.LINEAR else Transfer.SRGB
+    )
     base_linear = base_image.to_linear()
     if base_linear.primaries is None:
         base_linear = Image(
@@ -412,6 +430,19 @@ def hdr_to_gainmap(
         )
 
     base_icc = icc_profile or base_image.icc_profile
+    if not isinstance(baseline, Image) and base_icc is not None:
+        # Generated baselines are encoded with `storage_transfer` but keep the
+        # input ICC, so an HDR profile (PQ/HLG) cannot describe them.
+        inferred_transfer = infer_from_icc(base_icc, usage=Usage.SDR).transfer
+        if inferred_transfer is not None and inferred_transfer is not storage_transfer:
+            warnings.warn(
+                f"Dropping {inferred_transfer.value!r} ICC profile: the "
+                f"generated baseline is encoded with "
+                f"{storage_transfer.value!r}. Pass a matching SDR profile or "
+                "an explicit baseline.",
+                stacklevel=2,
+            )
+            base_icc = None
     target_primaries = hdr_image.primaries or base_linear.primaries
     use_base_colour_space = True
     alternate_icc = base_icc
@@ -452,9 +483,6 @@ def hdr_to_gainmap(
         )
     gainmap_norm = np.clip(gainmap_norm**gamma, 0.0, 1.0)
 
-    storage_transfer = (
-        base_transfer if base_transfer is not Transfer.LINEAR else Transfer.SRGB
-    )
     baseline_encoded = Image(
         data=base_linear.data,
         usage=Usage.SDR,
