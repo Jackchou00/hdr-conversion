@@ -112,39 +112,28 @@ io.write_21496(gainmap_data, "output_iso21496.jpg")
 io.write_ultrahdr(gainmap_data, "output_uhdr.jpg")
 ```
 
-## PQ AVIF → ISO 21496-1 Gainmap
+## PQ AVIF/PNG/TIFF → ISO 21496-1 Gainmap
 
-Convert PQ AVIF to ISO 21496-1 Gainmap format:
+Convert pure PQ HDR data to ISO 21496-1 Gainmap format:
 
 ```python
 import hdrconv.io as io
 import hdrconv.convert as convert
-
-import colour
 
 # Read pure PQ HDR data; color metadata is caller-supplied
 pq_data = io.read_22028(
     "image.avif", color_space="bt2020", transfer_function="pq"
 )
 
-# Convert PQ to linear HDR (reference white: 203 nits)
-linear_hdr = colour.eotf(pq_data["data"], function="ITU-R BT.2100 PQ") / 203.0
-
-hdr = {
-    "data": linear_hdr,
-    "color_space": "bt2020",
-    "transfer_function": "linear",
-}
-
-# Load BT.2020 ICC profile
-with open("icc/ITU-R_BT2020-beta.icc", "rb") as f:
-    bt2020_icc = f.read()
+# BT.2020 SDR profile: the auto-generated baseline is sRGB-encoded, not PQ/HLG
+with open("icc/bt2020_sdr.icc", "rb") as f:
+    bt2020_sdr_icc = f.read()
 
 # Generate Gainmap (auto-create SDR baseline)
 gainmap_data = convert.hdr_to_gainmap(
-    hdr,
+    pq_data,
     baseline=None,
-    icc_profile=bt2020_icc,
+    icc_profile=bt2020_sdr_icc,
     gamma=1.0,
 )
 

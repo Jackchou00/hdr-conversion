@@ -51,9 +51,9 @@ class Image:
 
     data: np.ndarray
     usage: Usage
+    transfer: Transfer
     bit_depth: int | None = None
     primaries: Primaries | None = None
-    transfer: Transfer = Transfer.LINEAR
     icc_profile: bytes | None = None
 
     def __post_init__(self) -> None:

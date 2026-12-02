@@ -20,8 +20,10 @@ OUT = ROOT / "icc"
 D50 = np.array([0.96422, 1.0, 0.82521])
 D65 = np.array([0.95047, 1.0, 1.08883])
 CHAD = matrix_chromatic_adaptation_VonKries(D50, D65, transform="Bradford")
-CHAD_PAYLOAD = b"sf32" + bytes(4) + struct.pack(
-    ">9i", *(int(round(v * 65536)) for v in CHAD.ravel())
+CHAD_PAYLOAD = (
+    b"sf32"
+    + bytes(4)
+    + struct.pack(">9i", *(int(round(v * 65536)) for v in CHAD.ravel()))
 )
 
 KEEP_TAGS = {"rXYZ", "gXYZ", "bXYZ", "wtpt", "chad", "rTRC", "gTRC", "bTRC"}
@@ -38,7 +40,12 @@ def entries(icc: bytes) -> list[tuple[str, int, int]]:
     return result
 
 
-def build(source: bytes, cicp: tuple[int, int, int, int] | None) -> bytes:
+def build(
+    source: bytes,
+    cicp: tuple[int, int, int, int] | None,
+    trc_source: bytes | None = None,
+) -> bytes:
+    """Rebuild a minimal profile from `source`; `trc_source` overrides the TRC tags."""
     kept = [(sig, off, size) for sig, off, size in entries(source) if sig in KEEP_TAGS]
     sigs = [sig for sig, _, _ in kept]
     payloads = {sig: source[off : off + size] for sig, off, size in kept}
@@ -46,6 +53,11 @@ def build(source: bytes, cicp: tuple[int, int, int, int] | None) -> bytes:
     payloads["chad"] = CHAD_PAYLOAD
     if "chad" not in sigs:
         sigs.append("chad")
+
+    if trc_source is not None:
+        for sig, off, size in entries(trc_source):
+            if sig in {"rTRC", "gTRC", "bTRC"}:
+                payloads[sig] = trc_source[off : off + size]
 
     if cicp is not None:
         payloads["cicp"] = b"cicp" + bytes(4) + bytes(cicp)
@@ -77,9 +89,13 @@ def main() -> None:
     bt2020 = Path("temp/iso21496_gainmap.icc").read_bytes()
     assert p3 is not None
 
+    srgb_profile = build(srgb, None)
+    p3_profile = build(p3, None)
     profiles = {
-        "srgb_sdr.icc": build(srgb, None),
-        "p3_sdr.icc": build(p3, None),
+        "srgb_sdr.icc": srgb_profile,
+        "p3_sdr.icc": p3_profile,
+        # BT.2020 SDR = BT.2020 primaries + sRGB (709) TRC.
+        "bt2020_sdr.icc": build(bt2020, None, trc_source=srgb_profile),
         "p3_hlg.icc": build(p3, (12, 18, 1, 1)),
         "p3_pq.icc": build(p3, (12, 16, 1, 1)),
         "bt2020_hlg.icc": build(bt2020, (9, 18, 9, 1)),
