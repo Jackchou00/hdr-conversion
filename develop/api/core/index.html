@@ -1120,67 +1120,6 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#hdrconv.core.HDRImage" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        HDRImage
-      
-    </span>
-  </a>
-  
-    <nav class="md-nav" aria-label="HDRImage">
-      <ul class="md-nav__list">
-        
-          <li class="md-nav__item">
-  <a href="#hdrconv.core.HDRImage.data" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        data
-      
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
-  <a href="#hdrconv.core.HDRImage.transfer_function" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        transfer_function
-      
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
-  <a href="#hdrconv.core.HDRImage.color_space" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        color_space
-      
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
-  <a href="#hdrconv.core.HDRImage.icc_profile" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        icc_profile
-      
-    </span>
-  </a>
-  
-</li>
-        
-      </ul>
-    </nav>
-  
-</li>
-        
-          <li class="md-nav__item">
   <a href="#hdrconv.core.float32_to_uint8" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1996,67 +1935,6 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#hdrconv.core.HDRImage" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        HDRImage
-      
-    </span>
-  </a>
-  
-    <nav class="md-nav" aria-label="HDRImage">
-      <ul class="md-nav__list">
-        
-          <li class="md-nav__item">
-  <a href="#hdrconv.core.HDRImage.data" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        data
-      
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
-  <a href="#hdrconv.core.HDRImage.transfer_function" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        transfer_function
-      
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
-  <a href="#hdrconv.core.HDRImage.color_space" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        color_space
-      
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
-  <a href="#hdrconv.core.HDRImage.icc_profile" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        icc_profile
-      
-    </span>
-  </a>
-  
-</li>
-        
-      </ul>
-    </nav>
-  
-</li>
-        
-          <li class="md-nav__item">
   <a href="#hdrconv.core.float32_to_uint8" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2137,7 +2015,7 @@
     <div class="doc doc-contents first">
 
         <p>Core data types and strict sample conversions for HDR conversion.</p>
-<p>This module contains the TypedDict-based structures shared across the library
+<p>This module contains the data structures shared across the library
 for representing HDR images, gainmaps, and associated metadata, plus strict
 helpers for converting between float32 and integer samples.</p>
 
@@ -2148,7 +2026,6 @@ helpers for converting between float32 and integer samples.</p>
 <li><code>Image</code>: Array with explicit color and sample metadata</li>
 <li><code>GainmapImage</code>: ISO 21496-1 gainmap container</li>
 <li><code>GainmapMetadata</code>: Gainmap transformation parameters</li>
-<li><code>HDRImage</code>: Linear or transfer-encoded HDR image</li>
 <li><code>AppleHeicData</code>: Apple HEIC gainmap container</li>
 </ul>
 </details>
@@ -2354,24 +2231,24 @@ helpers for converting between float32 and integer samples.</p>
 </span><span id="__linenumbers__-0-109"><a id="__codelineno-0-109" name="__codelineno-0-109"></a>        <span class="k">return</span> <span class="n">replace</span><span class="p">(</span><span class="n">linear</span><span class="p">,</span> <span class="n">data</span><span class="o">=</span><span class="n">encoded</span><span class="p">,</span> <span class="n">transfer</span><span class="o">=</span><span class="n">transfer</span><span class="p">)</span>
 </span><span id="__linenumbers__-0-110"><a id="__codelineno-0-110" name="__codelineno-0-110"></a>
 </span><span id="__linenumbers__-0-111"><a id="__codelineno-0-111" name="__codelineno-0-111"></a>    <span class="k">def</span><span class="w"> </span><span class="nf">to_primaries</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">primaries</span><span class="p">:</span> <span class="n">Primaries</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Image</span><span class="p">:</span>
-</span><span id="__linenumbers__-0-112"><a id="__codelineno-0-112" name="__codelineno-0-112"></a>        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">transfer</span> <span class="ow">is</span> <span class="ow">not</span> <span class="n">Transfer</span><span class="o">.</span><span class="n">LINEAR</span><span class="p">:</span>
-</span><span id="__linenumbers__-0-113"><a id="__codelineno-0-113" name="__codelineno-0-113"></a>            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">&quot;primaries conversion requires linear samples&quot;</span><span class="p">)</span>
-</span><span id="__linenumbers__-0-114"><a id="__codelineno-0-114" name="__codelineno-0-114"></a>        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">primaries</span> <span class="ow">is</span> <span class="n">primaries</span><span class="p">:</span>
-</span><span id="__linenumbers__-0-115"><a id="__codelineno-0-115" name="__codelineno-0-115"></a>            <span class="k">return</span> <span class="bp">self</span>
-</span><span id="__linenumbers__-0-116"><a id="__codelineno-0-116" name="__codelineno-0-116"></a>        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">primaries</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="__linenumbers__-0-112"><a id="__codelineno-0-112" name="__codelineno-0-112"></a><span class="w">        </span><span class="sd">&quot;&quot;&quot;Convert primaries through linear values, restoring the original transfer.&quot;&quot;&quot;</span>
+</span><span id="__linenumbers__-0-113"><a id="__codelineno-0-113" name="__codelineno-0-113"></a>        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">primaries</span> <span class="ow">is</span> <span class="n">primaries</span><span class="p">:</span>
+</span><span id="__linenumbers__-0-114"><a id="__codelineno-0-114" name="__codelineno-0-114"></a>            <span class="k">return</span> <span class="bp">self</span>
+</span><span id="__linenumbers__-0-115"><a id="__codelineno-0-115" name="__codelineno-0-115"></a>        <span class="n">source</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">as_colourspace</span><span class="p">()</span>
+</span><span id="__linenumbers__-0-116"><a id="__codelineno-0-116" name="__codelineno-0-116"></a>        <span class="k">if</span> <span class="n">source</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
 </span><span id="__linenumbers__-0-117"><a id="__codelineno-0-117" name="__codelineno-0-117"></a>            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">&quot;source primaries are unknown&quot;</span><span class="p">)</span>
-</span><span id="__linenumbers__-0-118"><a id="__codelineno-0-118" name="__codelineno-0-118"></a>
-</span><span id="__linenumbers__-0-119"><a id="__codelineno-0-119" name="__codelineno-0-119"></a>        <span class="n">source</span> <span class="o">=</span> <span class="n">colour</span><span class="o">.</span><span class="n">RGB_COLOURSPACES</span><span class="p">[</span><span class="n">_PRIMARY_TO_COLOURSPACE</span><span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">primaries</span><span class="o">.</span><span class="n">value</span><span class="p">]]</span>
-</span><span id="__linenumbers__-0-120"><a id="__codelineno-0-120" name="__codelineno-0-120"></a>        <span class="n">target</span> <span class="o">=</span> <span class="n">colour</span><span class="o">.</span><span class="n">RGB_COLOURSPACES</span><span class="p">[</span><span class="n">_PRIMARY_TO_COLOURSPACE</span><span class="p">[</span><span class="n">primaries</span><span class="o">.</span><span class="n">value</span><span class="p">]]</span>
-</span><span id="__linenumbers__-0-121"><a id="__codelineno-0-121" name="__codelineno-0-121"></a>        <span class="n">matrix</span> <span class="o">=</span> <span class="n">colour</span><span class="o">.</span><span class="n">matrix_RGB_to_RGB</span><span class="p">(</span>
-</span><span id="__linenumbers__-0-122"><a id="__codelineno-0-122" name="__codelineno-0-122"></a>            <span class="n">source</span><span class="p">,</span> <span class="n">target</span><span class="p">,</span> <span class="n">chromatic_adaptation_transform</span><span class="o">=</span><span class="kc">None</span>
-</span><span id="__linenumbers__-0-123"><a id="__codelineno-0-123" name="__codelineno-0-123"></a>        <span class="p">)</span>
-</span><span id="__linenumbers__-0-124"><a id="__codelineno-0-124" name="__codelineno-0-124"></a>        <span class="n">data</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">tensordot</span><span class="p">(</span>
-</span><span id="__linenumbers__-0-125"><a id="__codelineno-0-125" name="__codelineno-0-125"></a>            <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">data</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">),</span>
-</span><span id="__linenumbers__-0-126"><a id="__codelineno-0-126" name="__codelineno-0-126"></a>            <span class="n">matrix</span><span class="o">.</span><span class="n">T</span><span class="p">,</span>
-</span><span id="__linenumbers__-0-127"><a id="__codelineno-0-127" name="__codelineno-0-127"></a>            <span class="n">axes</span><span class="o">=</span><span class="p">([</span><span class="o">-</span><span class="mi">1</span><span class="p">],</span> <span class="p">[</span><span class="mi">0</span><span class="p">]),</span>
-</span><span id="__linenumbers__-0-128"><a id="__codelineno-0-128" name="__codelineno-0-128"></a>        <span class="p">)</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">,</span> <span class="n">copy</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
-</span><span id="__linenumbers__-0-129"><a id="__codelineno-0-129" name="__codelineno-0-129"></a>        <span class="k">return</span> <span class="n">replace</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">data</span><span class="o">=</span><span class="n">data</span><span class="p">,</span> <span class="n">primaries</span><span class="o">=</span><span class="n">primaries</span><span class="p">)</span>
+</span><span id="__linenumbers__-0-118"><a id="__codelineno-0-118" name="__codelineno-0-118"></a>        <span class="n">target</span> <span class="o">=</span> <span class="n">colour</span><span class="o">.</span><span class="n">RGB_COLOURSPACES</span><span class="p">[</span><span class="n">_PRIMARY_TO_COLOURSPACE</span><span class="p">[</span><span class="n">primaries</span><span class="o">.</span><span class="n">value</span><span class="p">]]</span>
+</span><span id="__linenumbers__-0-119"><a id="__codelineno-0-119" name="__codelineno-0-119"></a>        <span class="n">linear</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">to_linear</span><span class="p">()</span>
+</span><span id="__linenumbers__-0-120"><a id="__codelineno-0-120" name="__codelineno-0-120"></a>        <span class="n">matrix</span> <span class="o">=</span> <span class="n">colour</span><span class="o">.</span><span class="n">matrix_RGB_to_RGB</span><span class="p">(</span>
+</span><span id="__linenumbers__-0-121"><a id="__codelineno-0-121" name="__codelineno-0-121"></a>            <span class="n">source</span><span class="p">,</span> <span class="n">target</span><span class="p">,</span> <span class="n">chromatic_adaptation_transform</span><span class="o">=</span><span class="kc">None</span>
+</span><span id="__linenumbers__-0-122"><a id="__codelineno-0-122" name="__codelineno-0-122"></a>        <span class="p">)</span>
+</span><span id="__linenumbers__-0-123"><a id="__codelineno-0-123" name="__codelineno-0-123"></a>        <span class="n">data</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">tensordot</span><span class="p">(</span>
+</span><span id="__linenumbers__-0-124"><a id="__codelineno-0-124" name="__codelineno-0-124"></a>            <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">linear</span><span class="o">.</span><span class="n">data</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">),</span>
+</span><span id="__linenumbers__-0-125"><a id="__codelineno-0-125" name="__codelineno-0-125"></a>            <span class="n">matrix</span><span class="o">.</span><span class="n">T</span><span class="p">,</span>
+</span><span id="__linenumbers__-0-126"><a id="__codelineno-0-126" name="__codelineno-0-126"></a>            <span class="n">axes</span><span class="o">=</span><span class="p">([</span><span class="o">-</span><span class="mi">1</span><span class="p">],</span> <span class="p">[</span><span class="mi">0</span><span class="p">]),</span>
+</span><span id="__linenumbers__-0-127"><a id="__codelineno-0-127" name="__codelineno-0-127"></a>        <span class="p">)</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">,</span> <span class="n">copy</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</span><span id="__linenumbers__-0-128"><a id="__codelineno-0-128" name="__codelineno-0-128"></a>        <span class="n">converted</span> <span class="o">=</span> <span class="n">replace</span><span class="p">(</span><span class="n">linear</span><span class="p">,</span> <span class="n">data</span><span class="o">=</span><span class="n">data</span><span class="p">,</span> <span class="n">primaries</span><span class="o">=</span><span class="n">primaries</span><span class="p">)</span>
+</span><span id="__linenumbers__-0-129"><a id="__codelineno-0-129" name="__codelineno-0-129"></a>        <span class="k">return</span> <span class="n">converted</span><span class="o">.</span><span class="n">to_transfer</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">transfer</span><span class="p">)</span>
 </span></code></pre></div></td></tr></table></div>
               </details>
 
@@ -2694,6 +2571,8 @@ helpers for converting between float32 and integer samples.</p>
 
     <div class="doc doc-contents ">
 
+        <p>Convert primaries through linear values, restoring the original transfer.</p>
+
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>src/hdrconv/core/image.py</code></summary>
@@ -2716,24 +2595,24 @@ helpers for converting between float32 and integer samples.</p>
 <span class="normal"><a href="#__codelineno-0-127">127</a></span>
 <span class="normal"><a href="#__codelineno-0-128">128</a></span>
 <span class="normal"><a href="#__codelineno-0-129">129</a></span></pre></div></td><td class="code"><div><pre><span></span><code><span id="__linenumbers__-0-111"><a id="__codelineno-0-111" name="__codelineno-0-111"></a><span class="k">def</span><span class="w"> </span><span class="nf">to_primaries</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">primaries</span><span class="p">:</span> <span class="n">Primaries</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Image</span><span class="p">:</span>
-</span><span id="__linenumbers__-0-112"><a id="__codelineno-0-112" name="__codelineno-0-112"></a>    <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">transfer</span> <span class="ow">is</span> <span class="ow">not</span> <span class="n">Transfer</span><span class="o">.</span><span class="n">LINEAR</span><span class="p">:</span>
-</span><span id="__linenumbers__-0-113"><a id="__codelineno-0-113" name="__codelineno-0-113"></a>        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">&quot;primaries conversion requires linear samples&quot;</span><span class="p">)</span>
-</span><span id="__linenumbers__-0-114"><a id="__codelineno-0-114" name="__codelineno-0-114"></a>    <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">primaries</span> <span class="ow">is</span> <span class="n">primaries</span><span class="p">:</span>
-</span><span id="__linenumbers__-0-115"><a id="__codelineno-0-115" name="__codelineno-0-115"></a>        <span class="k">return</span> <span class="bp">self</span>
-</span><span id="__linenumbers__-0-116"><a id="__codelineno-0-116" name="__codelineno-0-116"></a>    <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">primaries</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+</span><span id="__linenumbers__-0-112"><a id="__codelineno-0-112" name="__codelineno-0-112"></a><span class="w">    </span><span class="sd">&quot;&quot;&quot;Convert primaries through linear values, restoring the original transfer.&quot;&quot;&quot;</span>
+</span><span id="__linenumbers__-0-113"><a id="__codelineno-0-113" name="__codelineno-0-113"></a>    <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">primaries</span> <span class="ow">is</span> <span class="n">primaries</span><span class="p">:</span>
+</span><span id="__linenumbers__-0-114"><a id="__codelineno-0-114" name="__codelineno-0-114"></a>        <span class="k">return</span> <span class="bp">self</span>
+</span><span id="__linenumbers__-0-115"><a id="__codelineno-0-115" name="__codelineno-0-115"></a>    <span class="n">source</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">as_colourspace</span><span class="p">()</span>
+</span><span id="__linenumbers__-0-116"><a id="__codelineno-0-116" name="__codelineno-0-116"></a>    <span class="k">if</span> <span class="n">source</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
 </span><span id="__linenumbers__-0-117"><a id="__codelineno-0-117" name="__codelineno-0-117"></a>        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">&quot;source primaries are unknown&quot;</span><span class="p">)</span>
-</span><span id="__linenumbers__-0-118"><a id="__codelineno-0-118" name="__codelineno-0-118"></a>
-</span><span id="__linenumbers__-0-119"><a id="__codelineno-0-119" name="__codelineno-0-119"></a>    <span class="n">source</span> <span class="o">=</span> <span class="n">colour</span><span class="o">.</span><span class="n">RGB_COLOURSPACES</span><span class="p">[</span><span class="n">_PRIMARY_TO_COLOURSPACE</span><span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">primaries</span><span class="o">.</span><span class="n">value</span><span class="p">]]</span>
-</span><span id="__linenumbers__-0-120"><a id="__codelineno-0-120" name="__codelineno-0-120"></a>    <span class="n">target</span> <span class="o">=</span> <span class="n">colour</span><span class="o">.</span><span class="n">RGB_COLOURSPACES</span><span class="p">[</span><span class="n">_PRIMARY_TO_COLOURSPACE</span><span class="p">[</span><span class="n">primaries</span><span class="o">.</span><span class="n">value</span><span class="p">]]</span>
-</span><span id="__linenumbers__-0-121"><a id="__codelineno-0-121" name="__codelineno-0-121"></a>    <span class="n">matrix</span> <span class="o">=</span> <span class="n">colour</span><span class="o">.</span><span class="n">matrix_RGB_to_RGB</span><span class="p">(</span>
-</span><span id="__linenumbers__-0-122"><a id="__codelineno-0-122" name="__codelineno-0-122"></a>        <span class="n">source</span><span class="p">,</span> <span class="n">target</span><span class="p">,</span> <span class="n">chromatic_adaptation_transform</span><span class="o">=</span><span class="kc">None</span>
-</span><span id="__linenumbers__-0-123"><a id="__codelineno-0-123" name="__codelineno-0-123"></a>    <span class="p">)</span>
-</span><span id="__linenumbers__-0-124"><a id="__codelineno-0-124" name="__codelineno-0-124"></a>    <span class="n">data</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">tensordot</span><span class="p">(</span>
-</span><span id="__linenumbers__-0-125"><a id="__codelineno-0-125" name="__codelineno-0-125"></a>        <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">data</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">),</span>
-</span><span id="__linenumbers__-0-126"><a id="__codelineno-0-126" name="__codelineno-0-126"></a>        <span class="n">matrix</span><span class="o">.</span><span class="n">T</span><span class="p">,</span>
-</span><span id="__linenumbers__-0-127"><a id="__codelineno-0-127" name="__codelineno-0-127"></a>        <span class="n">axes</span><span class="o">=</span><span class="p">([</span><span class="o">-</span><span class="mi">1</span><span class="p">],</span> <span class="p">[</span><span class="mi">0</span><span class="p">]),</span>
-</span><span id="__linenumbers__-0-128"><a id="__codelineno-0-128" name="__codelineno-0-128"></a>    <span class="p">)</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">,</span> <span class="n">copy</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
-</span><span id="__linenumbers__-0-129"><a id="__codelineno-0-129" name="__codelineno-0-129"></a>    <span class="k">return</span> <span class="n">replace</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">data</span><span class="o">=</span><span class="n">data</span><span class="p">,</span> <span class="n">primaries</span><span class="o">=</span><span class="n">primaries</span><span class="p">)</span>
+</span><span id="__linenumbers__-0-118"><a id="__codelineno-0-118" name="__codelineno-0-118"></a>    <span class="n">target</span> <span class="o">=</span> <span class="n">colour</span><span class="o">.</span><span class="n">RGB_COLOURSPACES</span><span class="p">[</span><span class="n">_PRIMARY_TO_COLOURSPACE</span><span class="p">[</span><span class="n">primaries</span><span class="o">.</span><span class="n">value</span><span class="p">]]</span>
+</span><span id="__linenumbers__-0-119"><a id="__codelineno-0-119" name="__codelineno-0-119"></a>    <span class="n">linear</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">to_linear</span><span class="p">()</span>
+</span><span id="__linenumbers__-0-120"><a id="__codelineno-0-120" name="__codelineno-0-120"></a>    <span class="n">matrix</span> <span class="o">=</span> <span class="n">colour</span><span class="o">.</span><span class="n">matrix_RGB_to_RGB</span><span class="p">(</span>
+</span><span id="__linenumbers__-0-121"><a id="__codelineno-0-121" name="__codelineno-0-121"></a>        <span class="n">source</span><span class="p">,</span> <span class="n">target</span><span class="p">,</span> <span class="n">chromatic_adaptation_transform</span><span class="o">=</span><span class="kc">None</span>
+</span><span id="__linenumbers__-0-122"><a id="__codelineno-0-122" name="__codelineno-0-122"></a>    <span class="p">)</span>
+</span><span id="__linenumbers__-0-123"><a id="__codelineno-0-123" name="__codelineno-0-123"></a>    <span class="n">data</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">tensordot</span><span class="p">(</span>
+</span><span id="__linenumbers__-0-124"><a id="__codelineno-0-124" name="__codelineno-0-124"></a>        <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">linear</span><span class="o">.</span><span class="n">data</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">),</span>
+</span><span id="__linenumbers__-0-125"><a id="__codelineno-0-125" name="__codelineno-0-125"></a>        <span class="n">matrix</span><span class="o">.</span><span class="n">T</span><span class="p">,</span>
+</span><span id="__linenumbers__-0-126"><a id="__codelineno-0-126" name="__codelineno-0-126"></a>        <span class="n">axes</span><span class="o">=</span><span class="p">([</span><span class="o">-</span><span class="mi">1</span><span class="p">],</span> <span class="p">[</span><span class="mi">0</span><span class="p">]),</span>
+</span><span id="__linenumbers__-0-127"><a id="__codelineno-0-127" name="__codelineno-0-127"></a>    <span class="p">)</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">,</span> <span class="n">copy</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+</span><span id="__linenumbers__-0-128"><a id="__codelineno-0-128" name="__codelineno-0-128"></a>    <span class="n">converted</span> <span class="o">=</span> <span class="n">replace</span><span class="p">(</span><span class="n">linear</span><span class="p">,</span> <span class="n">data</span><span class="o">=</span><span class="n">data</span><span class="p">,</span> <span class="n">primaries</span><span class="o">=</span><span class="n">primaries</span><span class="p">)</span>
+</span><span id="__linenumbers__-0-129"><a id="__codelineno-0-129" name="__codelineno-0-129"></a>    <span class="k">return</span> <span class="n">converted</span><span class="o">.</span><span class="n">to_transfer</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">transfer</span><span class="p">)</span>
 </span></code></pre></div></td></tr></table></div>
             </details>
     </div>
@@ -3253,7 +3132,7 @@ Represents the maximum brightness multiplier for HDR highlights.</p>
   <summary>See Also</summary>
   <ul>
 <li><code>read_apple_heic</code>: Read AppleHeicData from HEIC file.</li>
-<li><code>apple_heic_to_hdr</code>: Convert AppleHeicData to linear HDRImage.</li>
+<li><code>apple_heic_to_hdr</code>: Convert AppleHeicData to linear Image.</li>
 </ul>
 </details>
 
@@ -3265,55 +3144,55 @@ Represents the maximum brightness multiplier for HDR highlights.</p>
 
               <details class="mkdocstrings-source">
                 <summary>Source code in <code>src/hdrconv/core/types.py</code></summary>
-                <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#__codelineno-0-113">113</a></span>
-<span class="normal"><a href="#__codelineno-0-114">114</a></span>
-<span class="normal"><a href="#__codelineno-0-115">115</a></span>
-<span class="normal"><a href="#__codelineno-0-116">116</a></span>
-<span class="normal"><a href="#__codelineno-0-117">117</a></span>
-<span class="normal"><a href="#__codelineno-0-118">118</a></span>
-<span class="normal"><a href="#__codelineno-0-119">119</a></span>
-<span class="normal"><a href="#__codelineno-0-120">120</a></span>
-<span class="normal"><a href="#__codelineno-0-121">121</a></span>
-<span class="normal"><a href="#__codelineno-0-122">122</a></span>
-<span class="normal"><a href="#__codelineno-0-123">123</a></span>
-<span class="normal"><a href="#__codelineno-0-124">124</a></span>
-<span class="normal"><a href="#__codelineno-0-125">125</a></span>
-<span class="normal"><a href="#__codelineno-0-126">126</a></span>
-<span class="normal"><a href="#__codelineno-0-127">127</a></span>
-<span class="normal"><a href="#__codelineno-0-128">128</a></span>
-<span class="normal"><a href="#__codelineno-0-129">129</a></span>
-<span class="normal"><a href="#__codelineno-0-130">130</a></span>
-<span class="normal"><a href="#__codelineno-0-131">131</a></span>
-<span class="normal"><a href="#__codelineno-0-132">132</a></span>
-<span class="normal"><a href="#__codelineno-0-133">133</a></span>
-<span class="normal"><a href="#__codelineno-0-134">134</a></span>
-<span class="normal"><a href="#__codelineno-0-135">135</a></span>
-<span class="normal"><a href="#__codelineno-0-136">136</a></span>
-<span class="normal"><a href="#__codelineno-0-137">137</a></span></pre></div></td><td class="code"><div><pre><span></span><code><span id="__linenumbers__-0-113"><a id="__codelineno-0-113" name="__codelineno-0-113"></a><span class="k">class</span><span class="w"> </span><span class="nc">AppleHeicData</span><span class="p">(</span><span class="n">TypedDict</span><span class="p">):</span>
-</span><span id="__linenumbers__-0-114"><a id="__codelineno-0-114" name="__codelineno-0-114"></a><span class="w">    </span><span class="sd">&quot;&quot;&quot;Apple HEIC HDR image data structure.</span>
-</span><span id="__linenumbers__-0-115"><a id="__codelineno-0-115" name="__codelineno-0-115"></a>
-</span><span id="__linenumbers__-0-116"><a id="__codelineno-0-116" name="__codelineno-0-116"></a><span class="sd">    Contains the base (SDR) image, single-channel gainmap, and headroom value</span>
-</span><span id="__linenumbers__-0-117"><a id="__codelineno-0-117" name="__codelineno-0-117"></a><span class="sd">    used by Apple&#39;s proprietary HDR gain map format in iPhone photos.</span>
-</span><span id="__linenumbers__-0-118"><a id="__codelineno-0-118" name="__codelineno-0-118"></a>
-</span><span id="__linenumbers__-0-119"><a id="__codelineno-0-119" name="__codelineno-0-119"></a><span class="sd">    The HDR reconstruction formula is:</span>
-</span><span id="__linenumbers__-0-120"><a id="__codelineno-0-120" name="__codelineno-0-120"></a><span class="sd">        hdr_rgb = sdr_rgb * (1.0 + (headroom - 1.0) * gainmap)</span>
-</span><span id="__linenumbers__-0-121"><a id="__codelineno-0-121" name="__codelineno-0-121"></a>
-</span><span id="__linenumbers__-0-122"><a id="__codelineno-0-122" name="__codelineno-0-122"></a><span class="sd">    Attributes:</span>
-</span><span id="__linenumbers__-0-123"><a id="__codelineno-0-123" name="__codelineno-0-123"></a><span class="sd">        base: numpy image array, uint8, shape (H, W, 3), range [0, 255].</span>
-</span><span id="__linenumbers__-0-124"><a id="__codelineno-0-124" name="__codelineno-0-124"></a><span class="sd">        gainmap: numpy array, uint8, shape (H, W, 1), range [0, 255].</span>
-</span><span id="__linenumbers__-0-125"><a id="__codelineno-0-125" name="__codelineno-0-125"></a><span class="sd">        headroom: Peak luminance headroom value, typically 2.0-8.0.</span>
-</span><span id="__linenumbers__-0-126"><a id="__codelineno-0-126" name="__codelineno-0-126"></a><span class="sd">            Represents the maximum brightness multiplier for HDR highlights.</span>
-</span><span id="__linenumbers__-0-127"><a id="__codelineno-0-127" name="__codelineno-0-127"></a><span class="sd">        icc_profile: Optional ICC profile bytes for the base image color space.</span>
-</span><span id="__linenumbers__-0-128"><a id="__codelineno-0-128" name="__codelineno-0-128"></a>
-</span><span id="__linenumbers__-0-129"><a id="__codelineno-0-129" name="__codelineno-0-129"></a><span class="sd">    See Also:</span>
-</span><span id="__linenumbers__-0-130"><a id="__codelineno-0-130" name="__codelineno-0-130"></a><span class="sd">        - `read_apple_heic`: Read AppleHeicData from HEIC file.</span>
-</span><span id="__linenumbers__-0-131"><a id="__codelineno-0-131" name="__codelineno-0-131"></a><span class="sd">        - `apple_heic_to_hdr`: Convert AppleHeicData to linear HDRImage.</span>
-</span><span id="__linenumbers__-0-132"><a id="__codelineno-0-132" name="__codelineno-0-132"></a><span class="sd">    &quot;&quot;&quot;</span>
-</span><span id="__linenumbers__-0-133"><a id="__codelineno-0-133" name="__codelineno-0-133"></a>
-</span><span id="__linenumbers__-0-134"><a id="__codelineno-0-134" name="__codelineno-0-134"></a>    <span class="n">base</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span>
-</span><span id="__linenumbers__-0-135"><a id="__codelineno-0-135" name="__codelineno-0-135"></a>    <span class="n">gainmap</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span>
-</span><span id="__linenumbers__-0-136"><a id="__codelineno-0-136" name="__codelineno-0-136"></a>    <span class="n">headroom</span><span class="p">:</span> <span class="nb">float</span>
-</span><span id="__linenumbers__-0-137"><a id="__codelineno-0-137" name="__codelineno-0-137"></a>    <span class="n">icc_profile</span><span class="p">:</span> <span class="n">NotRequired</span><span class="p">[</span><span class="nb">bytes</span> <span class="o">|</span> <span class="kc">None</span><span class="p">]</span>
+                <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#__codelineno-0-84"> 84</a></span>
+<span class="normal"><a href="#__codelineno-0-85"> 85</a></span>
+<span class="normal"><a href="#__codelineno-0-86"> 86</a></span>
+<span class="normal"><a href="#__codelineno-0-87"> 87</a></span>
+<span class="normal"><a href="#__codelineno-0-88"> 88</a></span>
+<span class="normal"><a href="#__codelineno-0-89"> 89</a></span>
+<span class="normal"><a href="#__codelineno-0-90"> 90</a></span>
+<span class="normal"><a href="#__codelineno-0-91"> 91</a></span>
+<span class="normal"><a href="#__codelineno-0-92"> 92</a></span>
+<span class="normal"><a href="#__codelineno-0-93"> 93</a></span>
+<span class="normal"><a href="#__codelineno-0-94"> 94</a></span>
+<span class="normal"><a href="#__codelineno-0-95"> 95</a></span>
+<span class="normal"><a href="#__codelineno-0-96"> 96</a></span>
+<span class="normal"><a href="#__codelineno-0-97"> 97</a></span>
+<span class="normal"><a href="#__codelineno-0-98"> 98</a></span>
+<span class="normal"><a href="#__codelineno-0-99"> 99</a></span>
+<span class="normal"><a href="#__codelineno-0-100">100</a></span>
+<span class="normal"><a href="#__codelineno-0-101">101</a></span>
+<span class="normal"><a href="#__codelineno-0-102">102</a></span>
+<span class="normal"><a href="#__codelineno-0-103">103</a></span>
+<span class="normal"><a href="#__codelineno-0-104">104</a></span>
+<span class="normal"><a href="#__codelineno-0-105">105</a></span>
+<span class="normal"><a href="#__codelineno-0-106">106</a></span>
+<span class="normal"><a href="#__codelineno-0-107">107</a></span>
+<span class="normal"><a href="#__codelineno-0-108">108</a></span></pre></div></td><td class="code"><div><pre><span></span><code><span id="__linenumbers__-0-84"><a id="__codelineno-0-84" name="__codelineno-0-84"></a><span class="k">class</span><span class="w"> </span><span class="nc">AppleHeicData</span><span class="p">(</span><span class="n">TypedDict</span><span class="p">):</span>
+</span><span id="__linenumbers__-0-85"><a id="__codelineno-0-85" name="__codelineno-0-85"></a><span class="w">    </span><span class="sd">&quot;&quot;&quot;Apple HEIC HDR image data structure.</span>
+</span><span id="__linenumbers__-0-86"><a id="__codelineno-0-86" name="__codelineno-0-86"></a>
+</span><span id="__linenumbers__-0-87"><a id="__codelineno-0-87" name="__codelineno-0-87"></a><span class="sd">    Contains the base (SDR) image, single-channel gainmap, and headroom value</span>
+</span><span id="__linenumbers__-0-88"><a id="__codelineno-0-88" name="__codelineno-0-88"></a><span class="sd">    used by Apple&#39;s proprietary HDR gain map format in iPhone photos.</span>
+</span><span id="__linenumbers__-0-89"><a id="__codelineno-0-89" name="__codelineno-0-89"></a>
+</span><span id="__linenumbers__-0-90"><a id="__codelineno-0-90" name="__codelineno-0-90"></a><span class="sd">    The HDR reconstruction formula is:</span>
+</span><span id="__linenumbers__-0-91"><a id="__codelineno-0-91" name="__codelineno-0-91"></a><span class="sd">        hdr_rgb = sdr_rgb * (1.0 + (headroom - 1.0) * gainmap)</span>
+</span><span id="__linenumbers__-0-92"><a id="__codelineno-0-92" name="__codelineno-0-92"></a>
+</span><span id="__linenumbers__-0-93"><a id="__codelineno-0-93" name="__codelineno-0-93"></a><span class="sd">    Attributes:</span>
+</span><span id="__linenumbers__-0-94"><a id="__codelineno-0-94" name="__codelineno-0-94"></a><span class="sd">        base: numpy image array, uint8, shape (H, W, 3), range [0, 255].</span>
+</span><span id="__linenumbers__-0-95"><a id="__codelineno-0-95" name="__codelineno-0-95"></a><span class="sd">        gainmap: numpy array, uint8, shape (H, W, 1), range [0, 255].</span>
+</span><span id="__linenumbers__-0-96"><a id="__codelineno-0-96" name="__codelineno-0-96"></a><span class="sd">        headroom: Peak luminance headroom value, typically 2.0-8.0.</span>
+</span><span id="__linenumbers__-0-97"><a id="__codelineno-0-97" name="__codelineno-0-97"></a><span class="sd">            Represents the maximum brightness multiplier for HDR highlights.</span>
+</span><span id="__linenumbers__-0-98"><a id="__codelineno-0-98" name="__codelineno-0-98"></a><span class="sd">        icc_profile: Optional ICC profile bytes for the base image color space.</span>
+</span><span id="__linenumbers__-0-99"><a id="__codelineno-0-99" name="__codelineno-0-99"></a>
+</span><span id="__linenumbers__-0-100"><a id="__codelineno-0-100" name="__codelineno-0-100"></a><span class="sd">    See Also:</span>
+</span><span id="__linenumbers__-0-101"><a id="__codelineno-0-101" name="__codelineno-0-101"></a><span class="sd">        - `read_apple_heic`: Read AppleHeicData from HEIC file.</span>
+</span><span id="__linenumbers__-0-102"><a id="__codelineno-0-102" name="__codelineno-0-102"></a><span class="sd">        - `apple_heic_to_hdr`: Convert AppleHeicData to linear Image.</span>
+</span><span id="__linenumbers__-0-103"><a id="__codelineno-0-103" name="__codelineno-0-103"></a><span class="sd">    &quot;&quot;&quot;</span>
+</span><span id="__linenumbers__-0-104"><a id="__codelineno-0-104" name="__codelineno-0-104"></a>
+</span><span id="__linenumbers__-0-105"><a id="__codelineno-0-105" name="__codelineno-0-105"></a>    <span class="n">base</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span>
+</span><span id="__linenumbers__-0-106"><a id="__codelineno-0-106" name="__codelineno-0-106"></a>    <span class="n">gainmap</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span>
+</span><span id="__linenumbers__-0-107"><a id="__codelineno-0-107" name="__codelineno-0-107"></a>    <span class="n">headroom</span><span class="p">:</span> <span class="nb">float</span>
+</span><span id="__linenumbers__-0-108"><a id="__codelineno-0-108" name="__codelineno-0-108"></a>    <span class="n">icc_profile</span><span class="p">:</span> <span class="n">NotRequired</span><span class="p">[</span><span class="nb">bytes</span> <span class="o">|</span> <span class="kc">None</span><span class="p">]</span>
 </span></code></pre></div></td></tr></table></div>
               </details>
 
@@ -4288,217 +4167,6 @@ typically 0.0 for an SDR baseline.</p>
 
 <h4 id="hdrconv.core.GainmapMetadata.alternate_offset" class="doc doc-heading">
             <code class="highlight language-python"><span class="n">alternate_offset</span></code>
-
-  <span class="doc doc-labels">
-      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
-  </span>
-
-</h4>
-
-
-    <div class="doc doc-contents ">
-
-    </div>
-
-</div>
-
-
-
-
-
-
-  </div>
-
-    </div>
-
-</div>
-
-<div class="doc doc-object doc-class">
-
-
-
-<h3 id="hdrconv.core.HDRImage" class="doc doc-heading">
-            <code>HDRImage</code>
-
-
-</h3>
-
-
-    <div class="doc doc-contents ">
-            <p class="doc doc-class-bases">
-              Bases: <code><span title="typing.TypedDict">TypedDict</span></code></p>
-
-
-
-        <p>HDR image representation with color metadata.</p>
-<p>Contains linear or transfer-encoded RGB data with associated color space
-and transfer function information for proper display and conversion.</p>
-
-
-<details class="required-attributes" open>
-  <summary>Required Attributes</summary>
-  <p>data: Image data array, float32, shape (H, W, 3).
-    For linear transfer: values in linear light, range [0, peak_luminance/reference_white].
-    For PQ transfer: values in range [0, 1] representing 0-10000 nits.
-    For HLG transfer: values in range [0, 1] representing scene-referred light.
-transfer_function: Transfer function applied to the data.
-    Options: 'linear', 'pq' (SMPTE ST 2084), 'hlg' (ITU-R BT.2100), 'srgb'.</p>
-</details>
-
-<details class="optional-attributes" open>
-  <summary>Optional Attributes</summary>
-  <p>color_space: Color primaries identifier.
-    Options: 'bt709' (Rec. 709), 'p3' (Display P3), 'bt2020' (Rec. 2020).
-icc_profile: ICC profile bytes for custom color space definition.</p>
-</details>
-
-<details class="see-also" open>
-  <summary>See Also</summary>
-  <ul>
-<li><code>gainmap_to_hdr</code>: Create HDRImage from GainmapImage.</li>
-</ul>
-</details>
-
-
-
-
-
-
-
-              <details class="mkdocstrings-source">
-                <summary>Source code in <code>src/hdrconv/core/types.py</code></summary>
-                <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"><a href="#__codelineno-0-84"> 84</a></span>
-<span class="normal"><a href="#__codelineno-0-85"> 85</a></span>
-<span class="normal"><a href="#__codelineno-0-86"> 86</a></span>
-<span class="normal"><a href="#__codelineno-0-87"> 87</a></span>
-<span class="normal"><a href="#__codelineno-0-88"> 88</a></span>
-<span class="normal"><a href="#__codelineno-0-89"> 89</a></span>
-<span class="normal"><a href="#__codelineno-0-90"> 90</a></span>
-<span class="normal"><a href="#__codelineno-0-91"> 91</a></span>
-<span class="normal"><a href="#__codelineno-0-92"> 92</a></span>
-<span class="normal"><a href="#__codelineno-0-93"> 93</a></span>
-<span class="normal"><a href="#__codelineno-0-94"> 94</a></span>
-<span class="normal"><a href="#__codelineno-0-95"> 95</a></span>
-<span class="normal"><a href="#__codelineno-0-96"> 96</a></span>
-<span class="normal"><a href="#__codelineno-0-97"> 97</a></span>
-<span class="normal"><a href="#__codelineno-0-98"> 98</a></span>
-<span class="normal"><a href="#__codelineno-0-99"> 99</a></span>
-<span class="normal"><a href="#__codelineno-0-100">100</a></span>
-<span class="normal"><a href="#__codelineno-0-101">101</a></span>
-<span class="normal"><a href="#__codelineno-0-102">102</a></span>
-<span class="normal"><a href="#__codelineno-0-103">103</a></span>
-<span class="normal"><a href="#__codelineno-0-104">104</a></span>
-<span class="normal"><a href="#__codelineno-0-105">105</a></span>
-<span class="normal"><a href="#__codelineno-0-106">106</a></span>
-<span class="normal"><a href="#__codelineno-0-107">107</a></span>
-<span class="normal"><a href="#__codelineno-0-108">108</a></span>
-<span class="normal"><a href="#__codelineno-0-109">109</a></span>
-<span class="normal"><a href="#__codelineno-0-110">110</a></span></pre></div></td><td class="code"><div><pre><span></span><code><span id="__linenumbers__-0-84"><a id="__codelineno-0-84" name="__codelineno-0-84"></a><span class="k">class</span><span class="w"> </span><span class="nc">HDRImage</span><span class="p">(</span><span class="n">TypedDict</span><span class="p">):</span>
-</span><span id="__linenumbers__-0-85"><a id="__codelineno-0-85" name="__codelineno-0-85"></a><span class="w">    </span><span class="sd">&quot;&quot;&quot;HDR image representation with color metadata.</span>
-</span><span id="__linenumbers__-0-86"><a id="__codelineno-0-86" name="__codelineno-0-86"></a>
-</span><span id="__linenumbers__-0-87"><a id="__codelineno-0-87" name="__codelineno-0-87"></a><span class="sd">    Contains linear or transfer-encoded RGB data with associated color space</span>
-</span><span id="__linenumbers__-0-88"><a id="__codelineno-0-88" name="__codelineno-0-88"></a><span class="sd">    and transfer function information for proper display and conversion.</span>
-</span><span id="__linenumbers__-0-89"><a id="__codelineno-0-89" name="__codelineno-0-89"></a>
-</span><span id="__linenumbers__-0-90"><a id="__codelineno-0-90" name="__codelineno-0-90"></a><span class="sd">    Required Attributes:</span>
-</span><span id="__linenumbers__-0-91"><a id="__codelineno-0-91" name="__codelineno-0-91"></a><span class="sd">        data: Image data array, float32, shape (H, W, 3).</span>
-</span><span id="__linenumbers__-0-92"><a id="__codelineno-0-92" name="__codelineno-0-92"></a><span class="sd">            For linear transfer: values in linear light, range [0, peak_luminance/reference_white].</span>
-</span><span id="__linenumbers__-0-93"><a id="__codelineno-0-93" name="__codelineno-0-93"></a><span class="sd">            For PQ transfer: values in range [0, 1] representing 0-10000 nits.</span>
-</span><span id="__linenumbers__-0-94"><a id="__codelineno-0-94" name="__codelineno-0-94"></a><span class="sd">            For HLG transfer: values in range [0, 1] representing scene-referred light.</span>
-</span><span id="__linenumbers__-0-95"><a id="__codelineno-0-95" name="__codelineno-0-95"></a><span class="sd">        transfer_function: Transfer function applied to the data.</span>
-</span><span id="__linenumbers__-0-96"><a id="__codelineno-0-96" name="__codelineno-0-96"></a><span class="sd">            Options: &#39;linear&#39;, &#39;pq&#39; (SMPTE ST 2084), &#39;hlg&#39; (ITU-R BT.2100), &#39;srgb&#39;.</span>
-</span><span id="__linenumbers__-0-97"><a id="__codelineno-0-97" name="__codelineno-0-97"></a>
-</span><span id="__linenumbers__-0-98"><a id="__codelineno-0-98" name="__codelineno-0-98"></a><span class="sd">    Optional Attributes:</span>
-</span><span id="__linenumbers__-0-99"><a id="__codelineno-0-99" name="__codelineno-0-99"></a><span class="sd">        color_space: Color primaries identifier.</span>
-</span><span id="__linenumbers__-0-100"><a id="__codelineno-0-100" name="__codelineno-0-100"></a><span class="sd">            Options: &#39;bt709&#39; (Rec. 709), &#39;p3&#39; (Display P3), &#39;bt2020&#39; (Rec. 2020).</span>
-</span><span id="__linenumbers__-0-101"><a id="__codelineno-0-101" name="__codelineno-0-101"></a><span class="sd">        icc_profile: ICC profile bytes for custom color space definition.</span>
-</span><span id="__linenumbers__-0-102"><a id="__codelineno-0-102" name="__codelineno-0-102"></a>
-</span><span id="__linenumbers__-0-103"><a id="__codelineno-0-103" name="__codelineno-0-103"></a><span class="sd">    See Also:</span>
-</span><span id="__linenumbers__-0-104"><a id="__codelineno-0-104" name="__codelineno-0-104"></a><span class="sd">        - `gainmap_to_hdr`: Create HDRImage from GainmapImage.</span>
-</span><span id="__linenumbers__-0-105"><a id="__codelineno-0-105" name="__codelineno-0-105"></a><span class="sd">    &quot;&quot;&quot;</span>
-</span><span id="__linenumbers__-0-106"><a id="__codelineno-0-106" name="__codelineno-0-106"></a>
-</span><span id="__linenumbers__-0-107"><a id="__codelineno-0-107" name="__codelineno-0-107"></a>    <span class="n">data</span><span class="p">:</span> <span class="n">Required</span><span class="p">[</span><span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">]</span>
-</span><span id="__linenumbers__-0-108"><a id="__codelineno-0-108" name="__codelineno-0-108"></a>    <span class="n">transfer_function</span><span class="p">:</span> <span class="n">Required</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>
-</span><span id="__linenumbers__-0-109"><a id="__codelineno-0-109" name="__codelineno-0-109"></a>    <span class="n">color_space</span><span class="p">:</span> <span class="n">NotRequired</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>
-</span><span id="__linenumbers__-0-110"><a id="__codelineno-0-110" name="__codelineno-0-110"></a>    <span class="n">icc_profile</span><span class="p">:</span> <span class="n">NotRequired</span><span class="p">[</span><span class="nb">bytes</span> <span class="o">|</span> <span class="kc">None</span><span class="p">]</span>
-</span></code></pre></div></td></tr></table></div>
-              </details>
-
-
-
-<div class="doc doc-children">
-
-
-
-
-
-
-
-<div class="doc doc-object doc-attribute">
-
-
-
-<h4 id="hdrconv.core.HDRImage.data" class="doc doc-heading">
-            <code class="highlight language-python"><span class="n">data</span></code>
-
-  <span class="doc doc-labels">
-      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
-  </span>
-
-</h4>
-
-
-    <div class="doc doc-contents ">
-
-    </div>
-
-</div>
-
-<div class="doc doc-object doc-attribute">
-
-
-
-<h4 id="hdrconv.core.HDRImage.transfer_function" class="doc doc-heading">
-            <code class="highlight language-python"><span class="n">transfer_function</span></code>
-
-  <span class="doc doc-labels">
-      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
-  </span>
-
-</h4>
-
-
-    <div class="doc doc-contents ">
-
-    </div>
-
-</div>
-
-<div class="doc doc-object doc-attribute">
-
-
-
-<h4 id="hdrconv.core.HDRImage.color_space" class="doc doc-heading">
-            <code class="highlight language-python"><span class="n">color_space</span></code>
-
-  <span class="doc doc-labels">
-      <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
-  </span>
-
-</h4>
-
-
-    <div class="doc doc-contents ">
-
-    </div>
-
-</div>
-
-<div class="doc doc-object doc-attribute">
-
-
-
-<h4 id="hdrconv.core.HDRImage.icc_profile" class="doc doc-heading">
-            <code class="highlight language-python"><span class="n">icc_profile</span></code>
 
   <span class="doc doc-labels">
       <small class="doc doc-label doc-label-instance-attribute"><code>instance-attribute</code></small>
