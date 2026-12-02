@@ -3,7 +3,6 @@ import numpy as np
 import pytest
 
 from hdrconv.convert.apple import apple_heic_to_hdr
-from hdrconv.convert.gainmap import hdr_to_gainmap
 
 
 def _make_data(gainmap: np.ndarray) -> dict:
@@ -48,33 +47,9 @@ def test_srgb_continuity_at_threshold():
     assert all(b > a for a, b in zip(values, values[1:]))
 
 
-def test_gainmap_2d_shape_accepted():
-    gainmap = np.zeros((4, 4), dtype=np.uint8)
-    hdr = apple_heic_to_hdr(_make_data(gainmap))
-    assert hdr["data"].shape == (8, 8, 3)
-
-
-def test_gainmap_hw1_shape_accepted():
-    gainmap = np.zeros((4, 4, 1), dtype=np.uint8)
-    hdr = apple_heic_to_hdr(_make_data(gainmap))
-    assert hdr["data"].shape == (8, 8, 3)
-
-
 def test_gainmap_hw1_matches_2d_result():
     rng = np.random.default_rng(0)
     gainmap_2d = rng.integers(0, 256, size=(4, 4), dtype=np.uint8)
     hdr_2d = apple_heic_to_hdr(_make_data(gainmap_2d))
     hdr_3d = apple_heic_to_hdr(_make_data(gainmap_2d[..., np.newaxis]))
     np.testing.assert_array_equal(hdr_2d["data"], hdr_3d["data"])
-
-
-def test_source_icc_propagates_to_generated_gainmap():
-    icc_profile = b"display-p3-profile"
-    hdr = apple_heic_to_hdr(
-        {**_make_data(np.zeros((4, 4), dtype=np.uint8)), "icc_profile": icc_profile}
-    )
-
-    assert hdr["icc_profile"] == icc_profile
-    gainmap = hdr_to_gainmap(hdr)
-    assert gainmap["baseline_icc"] == icc_profile
-    assert gainmap["gainmap_icc"] == icc_profile

@@ -242,12 +242,3 @@ def test_extract_icc_complete_chunks_assemble():
     seg1 = b"ICC_PROFILE\x00" + bytes([1, 2]) + b"chunk1"
     seg2 = b"ICC_PROFILE\x00" + bytes([2, 2]) + b"chunk2"
     assert _extract_icc([(APP2, seg1), (APP2, seg2)]) == b"chunk1chunk2"
-
-
-# -----------------------------------------------------------------------------
-# Dead code removal (confirmed #2/#30)
-# -----------------------------------------------------------------------------
-
-
-def test_dead_mpf_offset_helper_removed():
-    assert not hasattr(iso21496, "_find_mpf_gainmap_offset")

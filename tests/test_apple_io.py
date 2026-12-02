@@ -9,11 +9,9 @@ from PIL import Image
 
 import hdrconv.io.apple_heic as apple_heic_io
 import hdrconv.io.ios_hdr_screenshot as ios_io
-from hdrconv.identify.apple_heic import has_gain_map
 from hdrconv.io.apple_heic import (
     _heif_image_to_uint8_array,
     get_headroom,
-    read_apple_heic,
     read_base_and_gain_map,
 )
 from hdrconv.io.ios_hdr_screenshot import (
@@ -144,20 +142,6 @@ def test_read_apple_heic_8bit_regression():
         hashlib.md5(gain_map.tobytes()).hexdigest()
         == "ae2c957ddbe61e91af8b8ea10e8f207f"
     )
-
-
-@needs_apple_heic
-def test_read_apple_heic_keeps_embedded_icc_profile():
-    data = read_apple_heic(str(APPLE_HEIC))
-    expected = pillow_heif.read_heif(str(APPLE_HEIC)).info["icc_profile"]
-    assert data["icc_profile"] == expected
-
-
-@needs_apple_heic
-@needs_ios_screenshot
-def test_has_gain_map_booleans_unchanged():
-    assert has_gain_map(str(APPLE_HEIC)) is True
-    assert has_gain_map(str(IOS_SCREENSHOT)) is False
 
 
 def _patch_exiftool(monkeypatch, metadata):

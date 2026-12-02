@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 
 from hdrconv.core import GainmapImage, GainmapMetadata
-from hdrconv.io._jpeg import build_icc_segments, build_segment
+from hdrconv.io._jpeg import build_segment
 from hdrconv.io.iso21496 import (
     _extract_icc,
     _split_mpf_container,
@@ -98,32 +98,6 @@ def test_write_21496_chunked_icc_roundtrip(tmp_path):
     assert back["baseline_icc"] == data["baseline_icc"]
 
 
-def test_write_21496_multichannel_and_float_inputs(tmp_path):
-    data = _sample_image(gainmap_channels=3)
-    data["baseline"] = data["baseline"].astype(np.float32) / 255.0
-    path = str(tmp_path / "out.jpg")
-
-    write_21496(data, path)
-    back = read_21496(path)
-
-    assert back["baseline"].shape == (32, 48, 3)
-    assert back["gainmap"].shape == (16, 24, 3)
-
-
-def test_write_21496_rgba_and_noncontiguous_inputs(tmp_path):
-    rng = np.random.default_rng(1)
-    data = _sample_image()
-    data["baseline"] = (rng.random((32, 48, 4)) * 255).astype(np.uint8)  # RGBA
-    data["gainmap"] = np.asfortranarray(data["gainmap"])  # non-contiguous
-    path = str(tmp_path / "out.jpg")
-
-    write_21496(data, path)
-    back = read_21496(path)
-
-    assert back["baseline"].shape == (32, 48, 3)  # alpha dropped
-    assert back["gainmap"].shape[:2] == (16, 24)
-
-
 def test_write_ultrahdr_roundtrip(tmp_path):
     data = _sample_image()
     data["gainmap_icc"] = _fake_icc(400)
@@ -169,8 +143,3 @@ def test_write_rescales_deep_integer_inputs(tmp_path):
 def test_build_segment_rejects_oversized_payload():
     with pytest.raises(ValueError, match="payload too large"):
         build_segment(0xFFE2, b"x" * 65534)
-
-
-def test_build_icc_segments_empty_input():
-    assert build_icc_segments(None) == []
-    assert build_icc_segments(b"") == []

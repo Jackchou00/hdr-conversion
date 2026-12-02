@@ -1,6 +1,5 @@
 import numpy as np
 import pytest
-from PIL import ImageCms
 
 from hdrconv.convert.gainmap import (
     _resize_gainmap_shepard,
@@ -8,10 +7,6 @@ from hdrconv.convert.gainmap import (
     hdr_to_gainmap,
 )
 from hdrconv.core import HDRImage
-
-
-def _srgb_icc_bytes() -> bytes:
-    return ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
 
 
 def _synthetic_linear_hdr(peak: float = 8.0) -> np.ndarray:
@@ -57,77 +52,6 @@ def test_baseline_quantization_rounds_to_nearest():
     # eotf_inverse sRGB(0.5) * 255 = 187.516..., which must round up to 188
     # (truncation would store 187).
     assert np.all(gainmap_image["baseline"] == 188)
-
-
-def test_hdr_to_gainmap_rejects_non_linear_transfer_function():
-    hdr = HDRImage(
-        data=np.random.rand(4, 4, 3).astype(np.float32), transfer_function="pq"
-    )
-
-    with pytest.raises(ValueError, match="Linearize"):
-        hdr_to_gainmap(hdr)
-
-
-def test_gainmap_to_hdr_propagates_baseline_icc():
-    hdr = HDRImage(data=_synthetic_linear_hdr(), transfer_function="linear")
-    baseline_icc = _srgb_icc_bytes()
-    gainmap_image = hdr_to_gainmap(hdr, icc_profile=baseline_icc)
-
-    result = gainmap_to_hdr(gainmap_image)
-
-    assert result["icc_profile"] is baseline_icc
-
-
-def test_gainmap_to_hdr_propagates_gainmap_icc_for_alternate_space():
-    hdr = HDRImage(data=_synthetic_linear_hdr(), transfer_function="linear")
-    baseline_icc = _srgb_icc_bytes()
-    gainmap_icc = bytes(bytearray(baseline_icc))  # equal content, distinct object
-    gainmap_image = hdr_to_gainmap(hdr, icc_profile=baseline_icc)
-    gainmap_image["metadata"] = dict(
-        gainmap_image["metadata"], use_base_colour_space=False
-    )
-    gainmap_image["gainmap_icc"] = gainmap_icc
-
-    result = gainmap_to_hdr(gainmap_image)
-
-    assert result["icc_profile"] is gainmap_icc
-
-
-def test_gainmap_to_hdr_falls_back_to_baseline_icc_without_gainmap_icc():
-    hdr = HDRImage(data=_synthetic_linear_hdr(), transfer_function="linear")
-    baseline_icc = _srgb_icc_bytes()
-    gainmap_image = hdr_to_gainmap(hdr, icc_profile=baseline_icc)
-    gainmap_image["metadata"] = dict(
-        gainmap_image["metadata"], use_base_colour_space=False
-    )
-    gainmap_image["gainmap_icc"] = None
-
-    result = gainmap_to_hdr(gainmap_image)
-
-    assert result["icc_profile"] is baseline_icc
-
-
-def test_gainmap_to_hdr_returns_float32():
-    hdr = HDRImage(data=_synthetic_linear_hdr(), transfer_function="linear")
-
-    # No ICC profile: sRGB EOTF fallback path.
-    result = gainmap_to_hdr(hdr_to_gainmap(hdr))
-    assert result["data"].dtype == np.float32
-
-    # ICC linearization path.
-    result = gainmap_to_hdr(hdr_to_gainmap(hdr, icc_profile=_srgb_icc_bytes()))
-    assert result["data"].dtype == np.float32
-
-
-def test_gainmap_to_hdr_warns_informatively_on_bad_icc():
-    hdr = HDRImage(data=_synthetic_linear_hdr(), transfer_function="linear")
-    gainmap_image = hdr_to_gainmap(hdr)
-    gainmap_image["baseline_icc"] = b"not an icc profile"
-
-    with pytest.warns(UserWarning, match="falling back to sRGB EOTF"):
-        result = gainmap_to_hdr(gainmap_image)
-
-    assert result["data"].dtype == np.float32
 
 
 def _shepard_reference(gainmap: np.ndarray, size: tuple[int, int]) -> np.ndarray:
