@@ -5,6 +5,7 @@ for representing HDR images, gainmaps, and associated metadata, plus strict
 helpers for converting between float32 and integer samples.
 
 Public Types:
+    - `Image`: Array with explicit color and sample metadata
     - `GainmapImage`: ISO 21496-1 gainmap container
     - `GainmapMetadata`: Gainmap transformation parameters
     - `HDRImage`: Linear or transfer-encoded HDR image
@@ -15,6 +16,7 @@ Sample conversions:
     - `float32_to_uint16` / `uint16_to_float32`
 """
 
+from .image import Image, Primaries, Transfer, Usage
 from .type_conversion import (
     float32_to_uint8,
     float32_to_uint16,
@@ -28,6 +30,10 @@ __all__ = [
     "GainmapImage",
     "GainmapMetadata",
     "HDRImage",
+    "Image",
+    "Primaries",
+    "Transfer",
+    "Usage",
     "float32_to_uint8",
     "float32_to_uint16",
     "uint8_to_float32",

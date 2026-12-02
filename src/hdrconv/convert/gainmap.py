@@ -14,24 +14,24 @@ See Also:
 from __future__ import annotations
 
 import warnings
-from typing import Literal
+from typing import Any, Literal
 
 import cv2
 import numpy as np
-
-with warnings.catch_warnings():
-    warnings.filterwarnings("ignore")
-    import colour
 
 from hdrconv.core import (
     GainmapImage,
     GainmapMetadata,
     HDRImage,
+    Image,
+    Primaries,
+    Transfer,
+    Usage,
     float32_to_uint8,
     uint8_to_float32,
     uint16_to_float32,
 )
-from hdrconv.icc import convert_array_with_icc_matrix, linearize_array_with_icc
+from hdrconv.icc.infer import infer_from_icc
 
 GainmapResizeMethod = Literal["shepard", "lanczos4", "linear", "nearest"]
 
@@ -64,6 +64,50 @@ def _normalize_sample_array(
     if arr.dtype == np.uint16:
         return uint16_to_float32(arr, bit_depth)
     raise TypeError(f"{field_name} must be uint8, uint16 or float, got {arr.dtype}.")
+
+
+_PRIMARIES_FROM_COLOUR_SPACE = {
+    "bt709": Primaries.SRGB_709,
+    "srgb": Primaries.SRGB_709,
+    "p3": Primaries.P3_D65,
+    "bt2020": Primaries.BT2020,
+}
+_COLOUR_SPACE_FROM_PRIMARIES = {
+    Primaries.SRGB_709: "bt709",
+    Primaries.P3_D65: "p3",
+    Primaries.BT2020: "bt2020",
+}
+
+
+def _as_image(value: Any, usage: Usage) -> Image:
+    if isinstance(value, Image):
+        return value
+
+    primaries_name = value.get("color_space")
+    return Image(
+        data=value["data"],
+        usage=usage,
+        transfer=Transfer(value.get("transfer_function", "linear")),
+        primaries=(
+            _PRIMARIES_FROM_COLOUR_SPACE.get(primaries_name) if primaries_name else None
+        ),
+        icc_profile=value.get("icc_profile"),
+    )
+
+
+def _decode_baseline(data: GainmapImage) -> Image:
+    baseline = _normalize_sample_array(
+        data["baseline"], data.get("baseline_bit_depth"), "baseline"
+    )
+    icc = data.get("baseline_icc")
+    inference = infer_from_icc(icc) if icc else None
+    return Image(
+        data=baseline,
+        usage=Usage.SDR,
+        transfer=(inference.transfer or Transfer.SRGB) if inference else Transfer.SRGB,
+        primaries=inference.primaries if inference else None,
+        icc_profile=icc,
+    )
 
 
 def _prepare_gainmap_for_resize(gainmap: np.ndarray) -> np.ndarray:
@@ -235,32 +279,16 @@ def gainmap_to_hdr(
         - ``data`` (np.ndarray): Linear HDR array, float32, shape (H, W, 3).
         - ``transfer_function`` (str): Always 'linear'.
         - ``icc_profile`` (bytes | None): ICC profile describing the working
-          color space of the reconstruction: ``baseline_icc`` when
-          ``use_base_colour_space`` is True, otherwise ``gainmap_icc`` when the
-          baseline was converted to the alternate space (falling back to
-          ``baseline_icc`` if the conversion was skipped or failed).
+          color space of the reconstruction. ``color_space`` is set when the
+          profile's primaries can be inferred.
 
     See Also:
         - `hdr_to_gainmap`: Inverse operation, create gainmap from HDR.
     """
 
-    # Linearize baseline
-    baseline = _normalize_sample_array(
-        data["baseline"], data.get("baseline_bit_depth"), "baseline"
-    )
-    icc_source = data.get("baseline_icc")
-    linear_baseline = None
-    if icc_source:
-        try:
-            linear_baseline = linearize_array_with_icc(data["baseline_icc"], baseline)
-        except Exception as e:  # noqa: BLE001
-            warnings.warn(
-                "Failed to linearize baseline with its ICC profile "
-                f"({type(e).__name__}: {e}); falling back to sRGB EOTF.",
-                stacklevel=2,
-            )
-    if linear_baseline is None:
-        linear_baseline = colour.eotf(baseline, function="sRGB").astype(np.float32)
+    baseline_image = _decode_baseline(data)
+    linear_baseline_image = baseline_image.to_linear()
+    linear_baseline = linear_baseline_image.data
 
     gainmap = _normalize_sample_array(
         data["gainmap"], data.get("gainmap_bit_depth"), "gainmap"
@@ -268,7 +296,7 @@ def gainmap_to_hdr(
     metadata = data["metadata"]
 
     # Resize gainmap to match baseline if needed
-    h, w = baseline.shape[:2]
+    h, w = linear_baseline.shape[:2]
     if gainmap.shape[:2] != (h, w):
         gainmap = _resize_gainmap_array(gainmap, (w, h), gainmap_resize_method)
 
@@ -295,149 +323,159 @@ def gainmap_to_hdr(
     # Convert to linear multiplier
     gainmap_linear = np.exp2(gainmap_decoded)
 
-    # if use_base_colour_space is False, convert baseline to alternate space
     output_icc = data.get("baseline_icc")
-    if not data["metadata"]["use_base_colour_space"]:
-        linear_baseline_alt = None
-        if data["baseline_icc"] is not None and data["gainmap_icc"] is not None:
-            try:
-                linear_baseline_alt = convert_array_with_icc_matrix(
-                    source_icc=data["baseline_icc"],
-                    target_icc=data["gainmap_icc"],
-                    img_array=linear_baseline,
-                )
-                output_icc = data["gainmap_icc"]
-            except Exception as e:  # noqa: BLE001
-                warnings.warn(
-                    "Failed to convert baseline to alternate color space "
-                    f"({type(e).__name__}: {e}); keeping baseline color space.",
-                    stacklevel=2,
-                )
-        if linear_baseline_alt is None:
-            linear_baseline_alt = linear_baseline
-        linear_baseline = linear_baseline_alt
+    output_primaries = baseline_image.primaries
+    if not metadata["use_base_colour_space"]:
+        alternate_icc = data.get("gainmap_icc")
+        if alternate_icc is None:
+            warnings.warn(
+                "use_base_colour_space is False but gainmap_icc is missing; "
+                "keeping baseline color space.",
+                stacklevel=2,
+            )
+        else:
+            alternate = infer_from_icc(alternate_icc, usage=Usage.GAINMAP)
+            output_icc = alternate_icc
+            output_primaries = alternate.primaries or output_primaries
+            if (
+                alternate.primaries is not None
+                and alternate.primaries is not baseline_image.primaries
+            ):
+                if baseline_image.primaries is None:
+                    warnings.warn(
+                        "baseline primaries are unknown; skipping alternate conversion.",
+                        stacklevel=2,
+                    )
+                else:
+                    linear_baseline = linear_baseline_image.to_primaries(
+                        alternate.primaries
+                    ).data
 
     # Reconstruct alternate image
     hdr_linear = gainmap_linear * (linear_baseline + baseline_offset) - alternate_offset
     hdr_linear = np.clip(hdr_linear, 0.0, None).astype(np.float32, copy=False)
 
-    return HDRImage(
+    result = HDRImage(
         data=hdr_linear,
         transfer_function="linear",
         icc_profile=output_icc,
     )
+    if output_primaries is not None:
+        result["color_space"] = _COLOUR_SPACE_FROM_PRIMARIES[output_primaries]
+    return result
 
 
 def hdr_to_gainmap(
-    hdr: HDRImage,
-    baseline: np.ndarray | None = None,
+    hdr: Image | HDRImage,
+    baseline: Image | np.ndarray | None = None,
     icc_profile: bytes | None = None,
     gamma: float = 1.0,
 ) -> GainmapImage:
-    """Convert linear HDR image to ISO 21496-1 Gainmap format.
-
-    Creates a gainmap by computing the log2 ratio between HDR and SDR images.
-    If baseline is not provided, generates one by clipping HDR to [0, 1].
-
-    Args:
-        hdr: HDRImage dict with linear HDR data in any supported color space.
-            ``transfer_function`` must be ``'linear'``.
-        baseline: Optional pre-computed baseline (SDR) image in LINEAR light —
-            do not pass sRGB/gamma-encoded data (the sRGB encoding is applied
-            internally when storing the baseline).
-            If None, generated by clipping HDR to [0, 1].
-            Expected format: float32, shape (H, W, 3), range [0, 1].
-        icc_profile: Optional ICC profile bytes to embed in output.
-            Should describe the color space of ``hdr['data']``. Defaults to
-            ``hdr['icc_profile']`` when omitted.
-        gamma: Gainmap gamma parameter for encoding.
-            Higher values compress highlights. Default: 1.0.
-
-    Raises:
-        ValueError: If ``hdr['transfer_function']`` is not ``'linear'``.
-
-    Returns:
-        GainmapImage dict containing:
-        - ``baseline`` (np.ndarray): SDR image, uint8, shape (H, W, 3).
-        - ``gainmap`` (np.ndarray): Gain map, uint8, shape (H, W, 3).
-        - ``metadata`` (GainmapMetadata): Computed transformation parameters.
-        - ``baseline_icc`` (bytes | None): Provided ICC profile.
-        - ``gainmap_icc`` (bytes | None): Provided ICC profile.
-
-    Note:
-        Uses fixed offsets of 1/64 for both baseline and alternate to
-        avoid division by zero in dark regions.
-
-    See Also:
-        - `gainmap_to_hdr`: Inverse operation, reconstruct HDR from gainmap.
-        - `write_21496`: Write GainmapImage to ISO 21496-1 JPEG.
-    """
-    if hdr["transfer_function"] != "linear":
+    """Convert linear HDR to gainmap, converting primaries when needed."""
+    hdr_image = _as_image(hdr, Usage.HDR)
+    if hdr_image.transfer is not Transfer.LINEAR:
         raise ValueError(
-            "hdr_to_gainmap requires linear HDR data, but got "
-            f"transfer_function={hdr['transfer_function']!r}. Linearize the data "
-            "first (apply the matching EOTF) before calling hdr_to_gainmap."
+            "hdr_to_gainmap requires linear HDR data, got "
+            f"transfer_function={hdr_image.transfer.value!r}."
         )
 
-    if icc_profile is None:
-        icc_profile = hdr.get("icc_profile")
+    hdr_data = hdr_image.to_linear().data
 
-    hdr_data = np.asarray(hdr["data"], dtype=np.float32)
-
-    # Generate baseline if not provided
     if baseline is None:
-        baseline = hdr_data.copy()
-        baseline = np.clip(baseline, 0.0, 1.0)
+        base_image = Image(
+            data=np.clip(hdr_data, 0.0, 1.0),
+            usage=Usage.SDR,
+            primaries=hdr_image.primaries,
+            transfer=Transfer.LINEAR,
+            icc_profile=icc_profile or hdr_image.icc_profile,
+        )
+    elif isinstance(baseline, Image):
+        base_image = baseline
     else:
-        baseline = np.clip(np.asarray(baseline, dtype=np.float32), 0.0, 1.0)
+        base_image = Image(
+            data=np.asarray(baseline, dtype=np.float32),
+            usage=Usage.SDR,
+            primaries=hdr_image.primaries,
+            transfer=Transfer.LINEAR,
+            icc_profile=icc_profile or hdr_image.icc_profile,
+        )
 
-    # Compute alt headroom
-    alt_headroom = np.log2(hdr_data.max() + 1e-6)
-    # temporarily set a minimum headroom to avoid extremely small values that can't be encoded
-    alt_headroom = max(0.01, alt_headroom)
+    base_transfer = base_image.transfer
+    base_linear = base_image.to_linear()
+    if base_linear.primaries is None:
+        base_linear = Image(
+            data=base_linear.data,
+            usage=Usage.SDR,
+            primaries=hdr_image.primaries,
+            transfer=Transfer.LINEAR,
+            icc_profile=base_image.icc_profile,
+        )
 
-    # preset offset for both baseline and alternate = 1/64
+    base_icc = icc_profile or base_image.icc_profile
+    target_primaries = hdr_image.primaries or base_linear.primaries
+    use_base_colour_space = True
+    alternate_icc = base_icc
+    ratio_baseline = np.clip(base_linear.data, 0.0, 1.0)
+
+    if (
+        target_primaries is not None
+        and base_linear.primaries is not None
+        and base_linear.primaries is not target_primaries
+    ):
+        ratio_baseline = np.clip(
+            base_linear.to_primaries(target_primaries).data, 0.0, 1.0
+        )
+        use_base_colour_space = False
+        alternate_icc = hdr_image.icc_profile
+        if alternate_icc is None:
+            warnings.warn(
+                "HDR and baseline primaries differ but HDR has no ICC profile; "
+                "gainmap_icc will be missing.",
+                stacklevel=2,
+            )
+
+    alt_headroom = max(0.01, float(np.log2(hdr_data.max() + 1e-6)))
     alt_offset = float(1 / 64)
     base_offset = float(1 / 64)
 
-    ratio = (hdr_data + alt_offset) / (baseline + base_offset)
+    ratio = (hdr_data + alt_offset) / (ratio_baseline + base_offset)
     ratio = np.clip(ratio, 1e-6, None)
-
     gainmap_log = np.log2(ratio)
 
     gainmap_min_val = np.min(gainmap_log, axis=(0, 1))
     gainmap_max_val = np.max(gainmap_log, axis=(0, 1))
-
     gainmap_norm = np.zeros_like(gainmap_log)
     for i in range(3):
         diff = gainmap_max_val[i] - gainmap_min_val[i]
-        if diff == 0:
-            gainmap_norm[:, :, i] = 0.0
-        else:
-            gainmap_norm[:, :, i] = (gainmap_log[:, :, i] - gainmap_min_val[i]) / diff
-    gainmap_norm = np.clip(gainmap_norm, 0, 1)
+        gainmap_norm[:, :, i] = (
+            (gainmap_log[:, :, i] - gainmap_min_val[i]) / diff if diff else 0.0
+        )
+    gainmap_norm = np.clip(gainmap_norm**gamma, 0.0, 1.0)
 
-    gainmap_norm = gainmap_norm**gamma
-
-    gainmap_uint8 = float32_to_uint8(np.asarray(gainmap_norm, dtype=np.float32))
-
-    baseline = np.asarray(
-        colour.eotf_inverse(baseline, function="sRGB"), dtype=np.float32
+    storage_transfer = (
+        base_transfer if base_transfer is not Transfer.LINEAR else Transfer.SRGB
     )
-    baseline_uint8 = float32_to_uint8(baseline)
-
-    gainmap_min_val = tuple(gainmap_min_val.tolist())
-    gainmap_max_val = tuple(gainmap_max_val.tolist())
+    baseline_encoded = Image(
+        data=base_linear.data,
+        usage=Usage.SDR,
+        primaries=base_linear.primaries,
+        transfer=Transfer.LINEAR,
+        icc_profile=base_icc,
+    ).to_transfer(storage_transfer)
+    baseline_uint8 = float32_to_uint8(
+        np.clip(np.asarray(baseline_encoded.data, dtype=np.float32), 0.0, 1.0)
+    )
+    gainmap_uint8 = float32_to_uint8(np.asarray(gainmap_norm, dtype=np.float32))
 
     metadata = GainmapMetadata(
         minimum_version=0,
         writer_version=0,
         baseline_hdr_headroom=0.0,
-        alternate_hdr_headroom=float(alt_headroom),
+        alternate_hdr_headroom=alt_headroom,
         is_multichannel=True,
-        use_base_colour_space=True,
-        gainmap_min=gainmap_min_val,
-        gainmap_max=gainmap_max_val,
+        use_base_colour_space=use_base_colour_space,
+        gainmap_min=tuple(gainmap_min_val.tolist()),
+        gainmap_max=tuple(gainmap_max_val.tolist()),
         gainmap_gamma=(gamma, gamma, gamma),
         baseline_offset=(base_offset, base_offset, base_offset),
         alternate_offset=(alt_offset, alt_offset, alt_offset),
@@ -447,8 +485,8 @@ def hdr_to_gainmap(
         baseline=baseline_uint8,
         gainmap=gainmap_uint8,
         metadata=metadata,
-        baseline_icc=icc_profile,
-        gainmap_icc=icc_profile,
+        baseline_icc=base_icc,
+        gainmap_icc=alternate_icc if not use_base_colour_space else base_icc,
         baseline_bit_depth=8,
         gainmap_bit_depth=8,
     )

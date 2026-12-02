@@ -54,7 +54,7 @@ def normalize_to_uint8(img_arr: np.ndarray, bit_depth: int | None = None) -> np.
     raise TypeError(f"JPEG input must be uint8, uint16 or float, got {img_arr.dtype}.")
 
 
-def encode_jpeg(img_arr: np.ndarray, quality: int = 95) -> bytes:
+def encode_jpeg(img_arr: np.ndarray, quality: int = 100) -> bytes:
     """Encode a numpy array as baseline JPEG with 4:4:4 chroma subsampling.
 
     Accepts uint8, float ([0, 1] range) or uint16 (assumed full-range unless

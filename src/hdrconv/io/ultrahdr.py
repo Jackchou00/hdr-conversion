@@ -490,16 +490,16 @@ def read_ultrahdr(filepath: str) -> GainmapImage:
 def write_ultrahdr(
     data: GainmapImage,
     filepath: str,
-    baseline_quality: int = 95,
-    gainmap_quality: int = 95,
+    baseline_quality: int = 100,
+    gainmap_quality: int = 100,
 ) -> None:
     """Write UltraHDR JPEG file.
 
     Args:
         data: GainmapImage dict containing baseline, gainmap, and metadata.
         filepath: Output path for the JPEG file.
-        baseline_quality: JPEG quality for baseline image (1-100, default 95).
-        gainmap_quality: JPEG quality for gainmap image (1-100, default 95).
+        baseline_quality: JPEG quality for baseline image (1-100, default 100).
+        gainmap_quality: JPEG quality for gainmap image (1-100, default 100).
     """
     try:
         # Gainmap stream: minimal MPF, HDR gain map XMP, then ICC chunks.
