@@ -654,10 +654,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#pq-avif-iso-21496-1-gainmap" class="md-nav__link">
+  <a href="#pq-avifpngtiff-iso-21496-1-gainmap" class="md-nav__link">
     <span class="md-ellipsis">
       
-        PQ AVIF → ISO 21496-1 Gainmap
+        PQ AVIF/PNG/TIFF → ISO 21496-1 Gainmap
       
     </span>
   </a>
@@ -743,10 +743,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#pq-avif-iso-21496-1-gainmap" class="md-nav__link">
+  <a href="#pq-avifpngtiff-iso-21496-1-gainmap" class="md-nav__link">
     <span class="md-ellipsis">
       
-        PQ AVIF → ISO 21496-1 Gainmap
+        PQ AVIF/PNG/TIFF → ISO 21496-1 Gainmap
       
     </span>
   </a>
@@ -884,41 +884,30 @@
 </span><span id="__linenumbers__-3-23"><a id="__codelineno-3-23" name="__codelineno-3-23" href="#__codelineno-3-23"></a><span class="n">io</span><span class="o">.</span><span class="n">write_21496</span><span class="p">(</span><span class="n">gainmap_data</span><span class="p">,</span> <span class="s2">&quot;output_iso21496.jpg&quot;</span><span class="p">)</span>
 </span><span id="__linenumbers__-3-24"><a id="__codelineno-3-24" name="__codelineno-3-24" href="#__codelineno-3-24"></a><span class="n">io</span><span class="o">.</span><span class="n">write_ultrahdr</span><span class="p">(</span><span class="n">gainmap_data</span><span class="p">,</span> <span class="s2">&quot;output_uhdr.jpg&quot;</span><span class="p">)</span>
 </span></code></pre></div>
-<h2 id="pq-avif-iso-21496-1-gainmap">PQ AVIF → ISO 21496-1 Gainmap</h2>
-<p>Convert PQ AVIF to ISO 21496-1 Gainmap format:</p>
+<h2 id="pq-avifpngtiff-iso-21496-1-gainmap">PQ AVIF/PNG/TIFF → ISO 21496-1 Gainmap</h2>
+<p>Convert pure PQ HDR data to ISO 21496-1 Gainmap format:</p>
 <div class="highlight"><pre><span></span><code><span id="__linenumbers__-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">hdrconv.io</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">io</span>
 </span><span id="__linenumbers__-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a><span class="kn">import</span><span class="w"> </span><span class="nn">hdrconv.convert</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">convert</span>
 </span><span id="__linenumbers__-4-3"><a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a>
-</span><span id="__linenumbers__-4-4"><a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a><span class="kn">import</span><span class="w"> </span><span class="nn">colour</span>
-</span><span id="__linenumbers__-4-5"><a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a>
-</span><span id="__linenumbers__-4-6"><a id="__codelineno-4-6" name="__codelineno-4-6" href="#__codelineno-4-6"></a><span class="c1"># Read pure PQ HDR data; color metadata is caller-supplied</span>
-</span><span id="__linenumbers__-4-7"><a id="__codelineno-4-7" name="__codelineno-4-7" href="#__codelineno-4-7"></a><span class="n">pq_data</span> <span class="o">=</span> <span class="n">io</span><span class="o">.</span><span class="n">read_22028</span><span class="p">(</span>
-</span><span id="__linenumbers__-4-8"><a id="__codelineno-4-8" name="__codelineno-4-8" href="#__codelineno-4-8"></a>    <span class="s2">&quot;image.avif&quot;</span><span class="p">,</span> <span class="n">color_space</span><span class="o">=</span><span class="s2">&quot;bt2020&quot;</span><span class="p">,</span> <span class="n">transfer_function</span><span class="o">=</span><span class="s2">&quot;pq&quot;</span>
-</span><span id="__linenumbers__-4-9"><a id="__codelineno-4-9" name="__codelineno-4-9" href="#__codelineno-4-9"></a><span class="p">)</span>
-</span><span id="__linenumbers__-4-10"><a id="__codelineno-4-10" name="__codelineno-4-10" href="#__codelineno-4-10"></a>
-</span><span id="__linenumbers__-4-11"><a id="__codelineno-4-11" name="__codelineno-4-11" href="#__codelineno-4-11"></a><span class="c1"># Convert PQ to linear HDR (reference white: 203 nits)</span>
-</span><span id="__linenumbers__-4-12"><a id="__codelineno-4-12" name="__codelineno-4-12" href="#__codelineno-4-12"></a><span class="n">linear_hdr</span> <span class="o">=</span> <span class="n">colour</span><span class="o">.</span><span class="n">eotf</span><span class="p">(</span><span class="n">pq_data</span><span class="p">[</span><span class="s2">&quot;data&quot;</span><span class="p">],</span> <span class="n">function</span><span class="o">=</span><span class="s2">&quot;ITU-R BT.2100 PQ&quot;</span><span class="p">)</span> <span class="o">/</span> <span class="mf">203.0</span>
-</span><span id="__linenumbers__-4-13"><a id="__codelineno-4-13" name="__codelineno-4-13" href="#__codelineno-4-13"></a>
-</span><span id="__linenumbers__-4-14"><a id="__codelineno-4-14" name="__codelineno-4-14" href="#__codelineno-4-14"></a><span class="n">hdr</span> <span class="o">=</span> <span class="p">{</span>
-</span><span id="__linenumbers__-4-15"><a id="__codelineno-4-15" name="__codelineno-4-15" href="#__codelineno-4-15"></a>    <span class="s2">&quot;data&quot;</span><span class="p">:</span> <span class="n">linear_hdr</span><span class="p">,</span>
-</span><span id="__linenumbers__-4-16"><a id="__codelineno-4-16" name="__codelineno-4-16" href="#__codelineno-4-16"></a>    <span class="s2">&quot;color_space&quot;</span><span class="p">:</span> <span class="s2">&quot;bt2020&quot;</span><span class="p">,</span>
-</span><span id="__linenumbers__-4-17"><a id="__codelineno-4-17" name="__codelineno-4-17" href="#__codelineno-4-17"></a>    <span class="s2">&quot;transfer_function&quot;</span><span class="p">:</span> <span class="s2">&quot;linear&quot;</span><span class="p">,</span>
-</span><span id="__linenumbers__-4-18"><a id="__codelineno-4-18" name="__codelineno-4-18" href="#__codelineno-4-18"></a><span class="p">}</span>
-</span><span id="__linenumbers__-4-19"><a id="__codelineno-4-19" name="__codelineno-4-19" href="#__codelineno-4-19"></a>
-</span><span id="__linenumbers__-4-20"><a id="__codelineno-4-20" name="__codelineno-4-20" href="#__codelineno-4-20"></a><span class="c1"># Load BT.2020 ICC profile</span>
-</span><span id="__linenumbers__-4-21"><a id="__codelineno-4-21" name="__codelineno-4-21" href="#__codelineno-4-21"></a><span class="k">with</span> <span class="nb">open</span><span class="p">(</span><span class="s2">&quot;icc/ITU-R_BT2020-beta.icc&quot;</span><span class="p">,</span> <span class="s2">&quot;rb&quot;</span><span class="p">)</span> <span class="k">as</span> <span class="n">f</span><span class="p">:</span>
-</span><span id="__linenumbers__-4-22"><a id="__codelineno-4-22" name="__codelineno-4-22" href="#__codelineno-4-22"></a>    <span class="n">bt2020_icc</span> <span class="o">=</span> <span class="n">f</span><span class="o">.</span><span class="n">read</span><span class="p">()</span>
-</span><span id="__linenumbers__-4-23"><a id="__codelineno-4-23" name="__codelineno-4-23" href="#__codelineno-4-23"></a>
-</span><span id="__linenumbers__-4-24"><a id="__codelineno-4-24" name="__codelineno-4-24" href="#__codelineno-4-24"></a><span class="c1"># Generate Gainmap (auto-create SDR baseline)</span>
-</span><span id="__linenumbers__-4-25"><a id="__codelineno-4-25" name="__codelineno-4-25" href="#__codelineno-4-25"></a><span class="n">gainmap_data</span> <span class="o">=</span> <span class="n">convert</span><span class="o">.</span><span class="n">hdr_to_gainmap</span><span class="p">(</span>
-</span><span id="__linenumbers__-4-26"><a id="__codelineno-4-26" name="__codelineno-4-26" href="#__codelineno-4-26"></a>    <span class="n">hdr</span><span class="p">,</span>
-</span><span id="__linenumbers__-4-27"><a id="__codelineno-4-27" name="__codelineno-4-27" href="#__codelineno-4-27"></a>    <span class="n">baseline</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
-</span><span id="__linenumbers__-4-28"><a id="__codelineno-4-28" name="__codelineno-4-28" href="#__codelineno-4-28"></a>    <span class="n">icc_profile</span><span class="o">=</span><span class="n">bt2020_icc</span><span class="p">,</span>
-</span><span id="__linenumbers__-4-29"><a id="__codelineno-4-29" name="__codelineno-4-29" href="#__codelineno-4-29"></a>    <span class="n">gamma</span><span class="o">=</span><span class="mf">1.0</span><span class="p">,</span>
-</span><span id="__linenumbers__-4-30"><a id="__codelineno-4-30" name="__codelineno-4-30" href="#__codelineno-4-30"></a><span class="p">)</span>
-</span><span id="__linenumbers__-4-31"><a id="__codelineno-4-31" name="__codelineno-4-31" href="#__codelineno-4-31"></a>
-</span><span id="__linenumbers__-4-32"><a id="__codelineno-4-32" name="__codelineno-4-32" href="#__codelineno-4-32"></a><span class="c1"># Write ISO 21496-1</span>
-</span><span id="__linenumbers__-4-33"><a id="__codelineno-4-33" name="__codelineno-4-33" href="#__codelineno-4-33"></a><span class="n">io</span><span class="o">.</span><span class="n">write_21496</span><span class="p">(</span><span class="n">gainmap_data</span><span class="p">,</span> <span class="s2">&quot;output_gainmap.jpg&quot;</span><span class="p">)</span>
+</span><span id="__linenumbers__-4-4"><a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a><span class="c1"># Read pure PQ HDR data; color metadata is caller-supplied</span>
+</span><span id="__linenumbers__-4-5"><a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a><span class="n">pq_data</span> <span class="o">=</span> <span class="n">io</span><span class="o">.</span><span class="n">read_22028</span><span class="p">(</span>
+</span><span id="__linenumbers__-4-6"><a id="__codelineno-4-6" name="__codelineno-4-6" href="#__codelineno-4-6"></a>    <span class="s2">&quot;image.avif&quot;</span><span class="p">,</span> <span class="n">color_space</span><span class="o">=</span><span class="s2">&quot;bt2020&quot;</span><span class="p">,</span> <span class="n">transfer_function</span><span class="o">=</span><span class="s2">&quot;pq&quot;</span>
+</span><span id="__linenumbers__-4-7"><a id="__codelineno-4-7" name="__codelineno-4-7" href="#__codelineno-4-7"></a><span class="p">)</span>
+</span><span id="__linenumbers__-4-8"><a id="__codelineno-4-8" name="__codelineno-4-8" href="#__codelineno-4-8"></a>
+</span><span id="__linenumbers__-4-9"><a id="__codelineno-4-9" name="__codelineno-4-9" href="#__codelineno-4-9"></a><span class="c1"># BT.2020 SDR profile: the auto-generated baseline is sRGB-encoded, not PQ/HLG</span>
+</span><span id="__linenumbers__-4-10"><a id="__codelineno-4-10" name="__codelineno-4-10" href="#__codelineno-4-10"></a><span class="k">with</span> <span class="nb">open</span><span class="p">(</span><span class="s2">&quot;icc/bt2020_sdr.icc&quot;</span><span class="p">,</span> <span class="s2">&quot;rb&quot;</span><span class="p">)</span> <span class="k">as</span> <span class="n">f</span><span class="p">:</span>
+</span><span id="__linenumbers__-4-11"><a id="__codelineno-4-11" name="__codelineno-4-11" href="#__codelineno-4-11"></a>    <span class="n">bt2020_sdr_icc</span> <span class="o">=</span> <span class="n">f</span><span class="o">.</span><span class="n">read</span><span class="p">()</span>
+</span><span id="__linenumbers__-4-12"><a id="__codelineno-4-12" name="__codelineno-4-12" href="#__codelineno-4-12"></a>
+</span><span id="__linenumbers__-4-13"><a id="__codelineno-4-13" name="__codelineno-4-13" href="#__codelineno-4-13"></a><span class="c1"># Generate Gainmap (auto-create SDR baseline)</span>
+</span><span id="__linenumbers__-4-14"><a id="__codelineno-4-14" name="__codelineno-4-14" href="#__codelineno-4-14"></a><span class="n">gainmap_data</span> <span class="o">=</span> <span class="n">convert</span><span class="o">.</span><span class="n">hdr_to_gainmap</span><span class="p">(</span>
+</span><span id="__linenumbers__-4-15"><a id="__codelineno-4-15" name="__codelineno-4-15" href="#__codelineno-4-15"></a>    <span class="n">pq_data</span><span class="p">,</span>
+</span><span id="__linenumbers__-4-16"><a id="__codelineno-4-16" name="__codelineno-4-16" href="#__codelineno-4-16"></a>    <span class="n">baseline</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+</span><span id="__linenumbers__-4-17"><a id="__codelineno-4-17" name="__codelineno-4-17" href="#__codelineno-4-17"></a>    <span class="n">icc_profile</span><span class="o">=</span><span class="n">bt2020_sdr_icc</span><span class="p">,</span>
+</span><span id="__linenumbers__-4-18"><a id="__codelineno-4-18" name="__codelineno-4-18" href="#__codelineno-4-18"></a>    <span class="n">gamma</span><span class="o">=</span><span class="mf">1.0</span><span class="p">,</span>
+</span><span id="__linenumbers__-4-19"><a id="__codelineno-4-19" name="__codelineno-4-19" href="#__codelineno-4-19"></a><span class="p">)</span>
+</span><span id="__linenumbers__-4-20"><a id="__codelineno-4-20" name="__codelineno-4-20" href="#__codelineno-4-20"></a>
+</span><span id="__linenumbers__-4-21"><a id="__codelineno-4-21" name="__codelineno-4-21" href="#__codelineno-4-21"></a><span class="c1"># Write ISO 21496-1</span>
+</span><span id="__linenumbers__-4-22"><a id="__codelineno-4-22" name="__codelineno-4-22" href="#__codelineno-4-22"></a><span class="n">io</span><span class="o">.</span><span class="n">write_21496</span><span class="p">(</span><span class="n">gainmap_data</span><span class="p">,</span> <span class="s2">&quot;output_gainmap.jpg&quot;</span><span class="p">)</span>
 </span></code></pre></div>
 <h2 id="ios-hdr-screenshot-ultrahdr">iOS HDR Screenshot → UltraHDR</h2>
 <p>Convert iOS HDR screenshots (HEIC with tile-based HEVC) to UltraHDR:</p>
