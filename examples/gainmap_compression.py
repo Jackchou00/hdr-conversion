@@ -1,6 +1,6 @@
 import argparse
 
-import hdrconv.io as io
+from hdrconv import io
 
 
 def main():

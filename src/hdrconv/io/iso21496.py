@@ -12,8 +12,6 @@ container, with metadata stored in APP2 segments using a specific URN.
 """
 
 from __future__ import annotations
-from hdrconv.core import GainmapImage
-
 
 import io
 import shutil
@@ -22,14 +20,20 @@ import subprocess
 import tempfile
 import warnings
 import xml.etree.ElementTree as ET
+from collections.abc import Generator
 from fractions import Fraction
 from pathlib import Path
-from typing import Any, Dict, Generator, List, Optional, Tuple
+from typing import Any
 
 import numpy as np
 import pillow_heif
 from PIL import Image
 
+from hdrconv.core import (
+    GainmapImage,
+    float32_to_uint16,
+    uint16_to_float32,
+)
 from hdrconv.io._jpeg import (
     assemble_mpf_file,
     build_icc_segments,
@@ -61,7 +65,7 @@ ISOBMFF_21496_EXTENSIONS = {".heic", ".heif", ".hif", ".avif", ".avifs"}
 # -----------------------------------------------------------------------------
 
 
-def _yield_jpeg_segments(data: bytes) -> Generator[Tuple[int, bytes], None, None]:
+def _yield_jpeg_segments(data: bytes) -> Generator[tuple[int, bytes], None, None]:
     """Yield JPEG segments from raw file data.
 
     Parses JPEG marker segments from the start of file up to the Start of Scan
@@ -130,7 +134,7 @@ def _yield_jpeg_segments(data: bytes) -> Generator[Tuple[int, bytes], None, None
 # -----------------------------------------------------------------------------
 
 
-def _extract_icc(segments: List[Tuple[int, bytes]]) -> Optional[bytes]:
+def _extract_icc(segments: list[tuple[int, bytes]]) -> bytes | None:
     """Extract and reassemble ICC profile from APP2 segments.
 
     ICC profiles may be split across multiple APP2 segments when larger
@@ -182,7 +186,7 @@ def _extract_icc(segments: List[Tuple[int, bytes]]) -> Optional[bytes]:
     return b"".join(chunks[i] for i in sorted(chunks.keys()))
 
 
-def _split_mpf_container(data: bytes) -> Tuple[bytes, bytes]:
+def _split_mpf_container(data: bytes) -> tuple[bytes, bytes]:
     """Split MPF container into primary and secondary images.
 
     Parses the Multi-Picture Format (MPF) structure to locate and
@@ -352,7 +356,7 @@ def _iter_iso21496_binary_candidates(payload: bytes) -> Generator[bytes, None, N
         yield body[1:]
 
 
-def _parse_iso21496_binary_payload(payload: bytes) -> Dict[str, Any]:
+def _parse_iso21496_binary_payload(payload: bytes) -> dict[str, Any]:
     """Parse the standard ISO 21496-1 binary metadata block."""
 
     expected_length = _expected_iso21496_binary_length(payload)
@@ -398,7 +402,7 @@ def _parse_iso21496_binary_payload(payload: bytes) -> Dict[str, Any]:
     # Format to Output Structure
     # TODO: Keep source channel cardinality (1 or 3) in parsed metadata.
     # Expansion should happen at use sites (conversion/writing), not read time.
-    def get_channel_values(key: str) -> Tuple[float, ...]:
+    def get_channel_values(key: str) -> tuple[float, ...]:
         if is_multichannel:
             return (channels[0][key], channels[1][key], channels[2][key])
         else:
@@ -421,8 +425,8 @@ def _parse_iso21496_binary_payload(payload: bytes) -> Dict[str, Any]:
 
 
 def _coerce_channel_values(
-    values: Any, field_name: str, default: Tuple[float, ...]
-) -> Tuple[float, ...]:
+    values: Any, field_name: str, default: tuple[float, ...]
+) -> tuple[float, ...]:
     if values is None:
         seq = default
     elif isinstance(values, (int, float, np.integer, np.floating)):
@@ -437,13 +441,13 @@ def _coerce_channel_values(
     return seq
 
 
-def _to_triplet(values: Tuple[float, ...]) -> Tuple[float, float, float]:
+def _to_triplet(values: tuple[float, ...]) -> tuple[float, float, float]:
     if len(values) == 3:
         return (values[0], values[1], values[2])
     return (values[0], values[0], values[0])
 
 
-def _parse_iso21496_metadata(payload: bytes) -> Dict[str, Any]:
+def _parse_iso21496_metadata(payload: bytes) -> dict[str, Any]:
     """Parse ISO 21496-1 metadata from JPEG APP2 or raw HEIF/AVIF tmap bytes."""
 
     last_error: Exception | None = None
@@ -457,8 +461,8 @@ def _parse_iso21496_metadata(payload: bytes) -> Dict[str, Any]:
 
 
 def _find_iso21496_metadata(
-    segment_groups: List[List[Tuple[int, bytes]]],
-) -> Optional[Dict[str, Any]]:
+    segment_groups: list[list[tuple[int, bytes]]],
+) -> dict[str, Any] | None:
     for segments in segment_groups:
         for code, payload in segments:
             if code != APP2 or not _has_iso21496_urn(payload):
@@ -593,7 +597,7 @@ def _parse_isobmff_structure(filepath: str, temp_dir: str) -> dict[str, Any]:
 
 def _get_isobmff_item_property(
     structure: dict[str, Any], item_id: int, property_type: str
-) -> Optional[tuple[dict[str, str], list[int]]]:
+) -> tuple[dict[str, str], list[int]] | None:
     properties = structure["properties"]
     for property_index in structure["associations"].get(item_id, []):
         if not 1 <= property_index <= len(properties):
@@ -604,9 +608,7 @@ def _get_isobmff_item_property(
     return None
 
 
-def _get_isobmff_item_bit_depth(
-    structure: dict[str, Any], item_id: int
-) -> Optional[int]:
+def _get_isobmff_item_bit_depth(structure: dict[str, Any], item_id: int) -> int | None:
     prop = _get_isobmff_item_property(structure, item_id, "PixelInformationPropertyBox")
     if prop is None:
         return None
@@ -666,17 +668,18 @@ def _select_isobmff_tmap_items(
     return selected
 
 
-def _align_uint16_to_bit_depth(arr: np.ndarray, bit_depth: Optional[int]) -> np.ndarray:
+def _align_uint16_to_bit_depth(arr: np.ndarray, bit_depth: int | None) -> np.ndarray:
     if bit_depth is None or bit_depth >= 16:
         return arr
 
-    # pillow_heif 1.x always returns 10/12-bit data scaled to the full 16-bit
-    # range, so the shift down to the native range must be unconditional.
-    shift = 16 - bit_depth
-    return (arr >> shift).astype(np.uint16, copy=False)
+    # pillow_heif 1.x returns 10/12-bit data scaled to the full 16-bit range.
+    # Map it back to native codes through the shared strict converters so the
+    # rounding policy matches the rest of the library.
+    linear = uint16_to_float32(arr, 16)
+    return float32_to_uint16(linear, bit_depth)
 
 
-def _heif_image_to_array(image: Any, bit_depth: Optional[int] = None) -> np.ndarray:
+def _heif_image_to_array(image: Any, bit_depth: int | None = None) -> np.ndarray:
     width, height = image.size
     mode = image.mode
 
@@ -725,8 +728,8 @@ def _heif_image_to_array(image: Any, bit_depth: Optional[int] = None) -> np.ndar
 
 
 def _read_isobmff_primary_image(
-    filepath: str, bit_depth: Optional[int]
-) -> tuple[np.ndarray, Optional[bytes], int]:
+    filepath: str, bit_depth: int | None
+) -> tuple[np.ndarray, bytes | None, int]:
     heif_file = pillow_heif.read_heif(filepath, convert_hdr_to_8bit=False)
     actual_bit_depth = bit_depth
     if actual_bit_depth is None:
@@ -745,7 +748,7 @@ def _read_isobmff_primary_image(
 
 def _try_read_isobmff_aux_image(
     filepath: str, item_id: int, bit_depth: int
-) -> Optional[np.ndarray]:
+) -> np.ndarray | None:
     heif_file = pillow_heif.read_heif(filepath, convert_hdr_to_8bit=False)
     aux_items = heif_file.info.get("aux", {})
     if not any(item_id in ids for ids in aux_items.values()):
@@ -932,10 +935,10 @@ def _read_isobmff_item_image(
     return _decode_video_item_to_array(str(item_path), channel_count, bit_depth)
 
 
-def _encode_iso21496_metadata(meta: Dict[str, Any]) -> bytes:
+def _encode_iso21496_metadata(meta: dict[str, Any]) -> bytes:
     """Encodes the metadata dict into binary APP2 payload."""
 
-    def to_rational(val: float, signed: bool) -> Tuple[int, int]:
+    def to_rational(val: float, signed: bool) -> tuple[int, int]:
         f = Fraction(val).limit_denominator(100000)
         num, den = f.numerator, f.denominator
         if signed:

@@ -12,7 +12,6 @@ Public APIs:
 
 import pillow_heif
 
-
 # According to Apple documentation, the URN for the HDR gain map auxiliary image is fixed.
 HDR_GAIN_MAP_URN = "urn:com:apple:photo:2020:aux:hdrgainmap"
 

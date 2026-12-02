@@ -13,8 +13,8 @@ See Also:
 
 from __future__ import annotations
 
-from typing import Literal, Optional
 import warnings
+from typing import Literal
 
 import cv2
 import numpy as np
@@ -23,8 +23,15 @@ with warnings.catch_warnings():
     warnings.filterwarnings("ignore")
     import colour
 
-from hdrconv.core import GainmapImage, GainmapMetadata, HDRImage
-from hdrconv.icc import linearize_array_with_icc, convert_array_with_icc_matrix
+from hdrconv.core import (
+    GainmapImage,
+    GainmapMetadata,
+    HDRImage,
+    float32_to_uint8,
+    uint8_to_float32,
+    uint16_to_float32,
+)
+from hdrconv.icc import convert_array_with_icc_matrix, linearize_array_with_icc
 
 GainmapResizeMethod = Literal["shepard", "lanczos4", "linear", "nearest"]
 
@@ -52,11 +59,11 @@ def _normalize_sample_array(
 
     if bit_depth is None:
         raise ValueError(f"{field_name}_bit_depth is required for integer samples.")
-    if bit_depth <= 0:
-        raise ValueError(f"Invalid {field_name}_bit_depth: {bit_depth}.")
-
-    sample_max = (1 << bit_depth) - 1
-    return np.clip(arr.astype(np.float32) / float(sample_max), 0.0, 1.0)
+    if arr.dtype == np.uint8:
+        return uint8_to_float32(arr)
+    if arr.dtype == np.uint16:
+        return uint16_to_float32(arr, bit_depth)
+    raise TypeError(f"{field_name} must be uint8, uint16 or float, got {arr.dtype}.")
 
 
 def _prepare_gainmap_for_resize(gainmap: np.ndarray) -> np.ndarray:
@@ -246,7 +253,7 @@ def gainmap_to_hdr(
     if icc_source:
         try:
             linear_baseline = linearize_array_with_icc(data["baseline_icc"], baseline)
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001
             warnings.warn(
                 "Failed to linearize baseline with its ICC profile "
                 f"({type(e).__name__}: {e}); falling back to sRGB EOTF.",
@@ -300,7 +307,7 @@ def gainmap_to_hdr(
                     img_array=linear_baseline,
                 )
                 output_icc = data["gainmap_icc"]
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001
                 warnings.warn(
                     "Failed to convert baseline to alternate color space "
                     f"({type(e).__name__}: {e}); keeping baseline color space.",
@@ -310,7 +317,7 @@ def gainmap_to_hdr(
             linear_baseline_alt = linear_baseline
         linear_baseline = linear_baseline_alt
 
-    # Reconstruct alternate (HDR) image
+    # Reconstruct alternate image
     hdr_linear = gainmap_linear * (linear_baseline + baseline_offset) - alternate_offset
     hdr_linear = np.clip(hdr_linear, 0.0, None).astype(np.float32, copy=False)
 
@@ -323,8 +330,8 @@ def gainmap_to_hdr(
 
 def hdr_to_gainmap(
     hdr: HDRImage,
-    baseline: Optional[np.ndarray] = None,
-    icc_profile: Optional[bytes] = None,
+    baseline: np.ndarray | None = None,
+    icc_profile: bytes | None = None,
     gamma: float = 1.0,
 ) -> GainmapImage:
     """Convert linear HDR image to ISO 21496-1 Gainmap format.
@@ -375,18 +382,19 @@ def hdr_to_gainmap(
     if icc_profile is None:
         icc_profile = hdr.get("icc_profile")
 
-    hdr_data = hdr["data"].astype(np.float32)
+    hdr_data = np.asarray(hdr["data"], dtype=np.float32)
 
     # Generate baseline if not provided
     if baseline is None:
         baseline = hdr_data.copy()
         baseline = np.clip(baseline, 0.0, 1.0)
+    else:
+        baseline = np.clip(np.asarray(baseline, dtype=np.float32), 0.0, 1.0)
 
     # Compute alt headroom
     alt_headroom = np.log2(hdr_data.max() + 1e-6)
     # temporarily set a minimum headroom to avoid extremely small values that can't be encoded
-    if alt_headroom <= 0.01:
-        alt_headroom = 0.01
+    alt_headroom = max(0.01, alt_headroom)
 
     # preset offset for both baseline and alternate = 1/64
     alt_offset = float(1 / 64)
@@ -411,10 +419,12 @@ def hdr_to_gainmap(
 
     gainmap_norm = gainmap_norm**gamma
 
-    gainmap_uint8 = np.round(gainmap_norm * 255).astype(np.uint8)
+    gainmap_uint8 = float32_to_uint8(np.asarray(gainmap_norm, dtype=np.float32))
 
-    baseline = colour.eotf_inverse(baseline, function="sRGB")
-    baseline_uint8 = np.round(baseline * 255).astype(np.uint8)
+    baseline = np.asarray(
+        colour.eotf_inverse(baseline, function="sRGB"), dtype=np.float32
+    )
+    baseline_uint8 = float32_to_uint8(baseline)
 
     gainmap_min_val = tuple(gainmap_min_val.tolist())
     gainmap_max_val = tuple(gainmap_max_val.tolist())

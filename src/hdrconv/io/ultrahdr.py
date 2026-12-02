@@ -19,7 +19,7 @@ from __future__ import annotations
 import io
 import warnings
 import xml.etree.ElementTree as ET
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 import numpy as np
 from PIL import Image
@@ -65,7 +65,7 @@ _HDRGM_DATA_FIELDS = (
 # -----------------------------------------------------------------------------
 
 
-def _extract_xmp_payload(app1_payload: bytes) -> Optional[str]:
+def _extract_xmp_payload(app1_payload: bytes) -> str | None:
     if app1_payload.startswith(XMP_HEADER):
         xml_bytes = app1_payload[len(XMP_HEADER) :]
     else:
@@ -95,7 +95,7 @@ def _parse_hdrgm_value(value: str) -> Any:
         return text
 
 
-def _parse_hdrgm_metadata(xmp_xml: str) -> Dict[str, Any]:
+def _parse_hdrgm_metadata(xmp_xml: str) -> dict[str, Any]:
     try:
         root = ET.fromstring(xmp_xml)
     except ET.ParseError:
@@ -108,7 +108,7 @@ def _parse_hdrgm_metadata(xmp_xml: str) -> Dict[str, Any]:
     else:
         descriptions = root.findall("rdf:RDF/rdf:Description", namespaces)
 
-    metadata: Dict[str, Any] = {}
+    metadata: dict[str, Any] = {}
 
     # Merge hdrgm attributes/children across all rdf:Description blocks
     for description in descriptions:
@@ -128,7 +128,7 @@ def _parse_hdrgm_metadata(xmp_xml: str) -> Dict[str, Any]:
                 if child.text and child.text.strip():
                     metadata[clean_key] = _parse_hdrgm_value(child.text)
                 continue
-            values: List[float] = []
+            values: list[float] = []
             for li in seq.findall("rdf:li", namespaces):
                 if li.text:
                     try:
@@ -141,7 +141,7 @@ def _parse_hdrgm_metadata(xmp_xml: str) -> Dict[str, Any]:
     return metadata
 
 
-def _channel_values(value: Any, default: float = 0.0) -> Tuple[float, ...]:
+def _channel_values(value: Any, default: float = 0.0) -> tuple[float, ...]:
     if isinstance(value, (list, tuple)):
         if len(value) == 1:
             return (float(value[0]),)
@@ -154,7 +154,7 @@ def _channel_values(value: Any, default: float = 0.0) -> Tuple[float, ...]:
 
 
 def _hdrgm_to_gainmap_metadata(
-    hdrgm: Dict[str, Any], gainmap: np.ndarray
+    hdrgm: dict[str, Any], gainmap: np.ndarray
 ) -> GainmapMetadata:
     gainmap_min = _channel_values(hdrgm.get("GainMapMin", 0.0), 0.0)
     gainmap_max = _channel_values(hdrgm.get("GainMapMax", 1.0), 1.0)
@@ -178,7 +178,7 @@ def _hdrgm_to_gainmap_metadata(
     is_multichannel = False
     if gainmap.ndim == 3 and gainmap.shape[2] >= 3:
         # Treat as multichannel if metadata values differ per channel
-        def is_triple_distinct(values: Tuple[float, ...]) -> bool:
+        def is_triple_distinct(values: tuple[float, ...]) -> bool:
             if len(values) != 3:
                 return False
             return not (
@@ -225,7 +225,7 @@ def _format_float(value: float) -> str:
     return f"{value:.6f}".rstrip("0").rstrip(".")
 
 
-def _to_triplet(values: Any, field_name: str) -> Tuple[float, float, float]:
+def _to_triplet(values: Any, field_name: str) -> tuple[float, float, float]:
     if isinstance(values, (int, float, np.integer, np.floating)):
         return (float(values), float(values), float(values))
     seq = tuple(float(v) for v in values)
@@ -238,7 +238,7 @@ def _to_triplet(values: Any, field_name: str) -> Tuple[float, float, float]:
     )
 
 
-def _xmp_seq(tag: str, values: Tuple[float, float, float]) -> str:
+def _xmp_seq(tag: str, values: tuple[float, float, float]) -> str:
     items = "".join(f"<rdf:li>{_format_float(v)}</rdf:li>" for v in values)
     return f"<hdrgm:{tag}><rdf:Seq>{items}</rdf:Seq></hdrgm:{tag}>"
 
@@ -272,7 +272,7 @@ def _build_hdrgm_xmp(metadata: GainmapMetadata) -> bytes:
         "BaseRenditionIsHDR": "False",
     }
 
-    def maybe_scalar(values: Tuple[float, float, float]) -> Optional[str]:
+    def maybe_scalar(values: tuple[float, float, float]) -> str | None:
         if abs(values[0] - values[1]) < 1e-6 and abs(values[0] - values[2]) < 1e-6:
             return _format_float(values[0])
         return None

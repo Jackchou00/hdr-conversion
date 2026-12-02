@@ -11,7 +11,6 @@ from hdrconv.icc.colorconvert import (
     read_icc_whitepoint,
 )
 
-
 ICC_DIR = Path(__file__).resolve().parents[1] / "icc"
 ICC_FILES = sorted(ICC_DIR.glob("*.icc"))
 SAMPLE_RGB = np.array(

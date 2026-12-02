@@ -6,12 +6,10 @@ Demonstrates reading Apple's HDR format and converting to standard PQ AVIF.
 
 import argparse
 
-import hdrconv.io as io
-import hdrconv.identify as identify
-import hdrconv.convert as convert
-
 import colour
 import numpy as np
+
+from hdrconv import convert, identify, io
 
 
 def main():

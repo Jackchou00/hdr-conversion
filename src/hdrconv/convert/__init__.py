@@ -13,9 +13,8 @@ package, e.g. ``colour.eotf(data, 'ITU-R BT.2100 PQ')`` and
 from hdrconv.convert.apple import apple_heic_to_hdr
 from hdrconv.convert.gainmap import gainmap_to_hdr, hdr_to_gainmap
 
-
 __all__ = [
+    "apple_heic_to_hdr",
     "gainmap_to_hdr",
     "hdr_to_gainmap",
-    "apple_heic_to_hdr",
 ]

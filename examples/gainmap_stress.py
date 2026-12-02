@@ -1,7 +1,7 @@
 import argparse
 
-from imagecodecs import avif_encode, AVIF
 import numpy as np
+from imagecodecs import AVIF, avif_encode
 
 
 def main():

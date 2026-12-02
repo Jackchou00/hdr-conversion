@@ -3,8 +3,7 @@ import argparse
 import colour
 import numpy as np
 
-import hdrconv.io as io
-import hdrconv.convert as convert
+from hdrconv import convert, io
 from hdrconv.core import HDRImage
 
 

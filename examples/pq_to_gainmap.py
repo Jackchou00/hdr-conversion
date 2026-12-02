@@ -6,10 +6,9 @@ Demonstrates converting from pure HDR format to Gainmap format.
 
 import argparse
 
-import hdrconv.io as io
-import hdrconv.convert as convert
-
 import colour
+
+from hdrconv import convert, io
 
 
 def main():

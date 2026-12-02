@@ -70,6 +70,9 @@ def apple_heic_to_hdr(data: AppleHeicData) -> HDRImage:
             )
         )
 
+        # Apple's legacy pipeline intentionally uses fixed 8-bit normalization
+        # and hard-coded sRGB/Rec.709 EOTFs; it does not use the strict shared
+        # converters or the embedded ICC profile.
         gain_map_norm = gain_map_resized.astype(np.float32) / 255.0
 
         def rec709_to_linear(gain_map_channel):

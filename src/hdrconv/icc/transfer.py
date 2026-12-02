@@ -1,6 +1,7 @@
 import struct
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any
+
 import numpy as np
 
 
@@ -34,7 +35,7 @@ def _read_icc_bytes(icc_source: bytes | str | Path) -> tuple[bytes, str]:
     return path.read_bytes(), path.name
 
 
-def _parse_curv(data: bytes, offset: int, size: int) -> Dict[str, Any]:
+def _parse_curv(data: bytes, offset: int, size: int) -> dict[str, Any]:
     count = _u32(data, offset + 8)
     if count == 0:
         return {"type": "curv", "count": 0, "values": []}
@@ -44,7 +45,7 @@ def _parse_curv(data: bytes, offset: int, size: int) -> Dict[str, Any]:
     return {"type": "curv", "count": count, "values": values}
 
 
-def _parse_para(data: bytes, offset: int, size: int) -> Dict[str, Any]:
+def _parse_para(data: bytes, offset: int, size: int) -> dict[str, Any]:
     func_type = _u16(data, offset + 8)
     param_counts = {0: 1, 1: 3, 2: 4, 3: 5, 4: 7}
     count = param_counts.get(func_type, 0)
@@ -52,7 +53,7 @@ def _parse_para(data: bytes, offset: int, size: int) -> Dict[str, Any]:
     return {"type": "para", "function_type": func_type, "params": params}
 
 
-def decode_icc(icc_source: bytes | str | Path) -> Dict[str, Any]:
+def decode_icc(icc_source: bytes | str | Path) -> dict[str, Any]:
     data, file_name = _read_icc_bytes(icc_source)
     result = {"file_name": file_name}
 

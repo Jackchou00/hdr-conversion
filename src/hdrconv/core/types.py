@@ -5,12 +5,11 @@ This module contains the TypedDict-based structures used across the library.
 
 from __future__ import annotations
 
-from typing import NotRequired, Optional, Required, Tuple, TypedDict, Union
+from typing import NotRequired, Required, TypedDict, Union
 
 import numpy as np
 
-
-ChannelValues = Union[Tuple[float], Tuple[float, float, float]]
+ChannelValues = Union[tuple[float], tuple[float, float, float]]
 
 
 class GainmapMetadata(TypedDict, total=False):
@@ -76,8 +75,8 @@ class GainmapImage(TypedDict):
     baseline: np.ndarray
     gainmap: np.ndarray
     metadata: GainmapMetadata
-    baseline_icc: Optional[bytes]
-    gainmap_icc: Optional[bytes]
+    baseline_icc: bytes | None
+    gainmap_icc: bytes | None
     baseline_bit_depth: NotRequired[int]
     gainmap_bit_depth: NotRequired[int]
 
@@ -108,7 +107,7 @@ class HDRImage(TypedDict):
     data: Required[np.ndarray]
     transfer_function: Required[str]
     color_space: NotRequired[str]
-    icc_profile: NotRequired[Optional[bytes]]
+    icc_profile: NotRequired[bytes | None]
 
 
 class AppleHeicData(TypedDict):
@@ -135,4 +134,4 @@ class AppleHeicData(TypedDict):
     base: np.ndarray
     gainmap: np.ndarray
     headroom: float
-    icc_profile: NotRequired[Optional[bytes]]
+    icc_profile: NotRequired[bytes | None]

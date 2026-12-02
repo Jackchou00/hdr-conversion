@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 
 from hdrconv.core import GainmapImage, GainmapMetadata
-from hdrconv.io._jpeg import build_segment, build_icc_segments
+from hdrconv.io._jpeg import build_icc_segments, build_segment
 from hdrconv.io.iso21496 import (
     _extract_icc,
     _split_mpf_container,

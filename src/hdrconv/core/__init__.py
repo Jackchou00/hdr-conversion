@@ -1,15 +1,26 @@
-"""Core data types for HDR conversion.
+"""Core data types and strict sample conversions for HDR conversion.
 
 This module contains the TypedDict-based structures shared across the library
-for representing HDR images, gainmaps, and associated metadata.
+for representing HDR images, gainmaps, and associated metadata, plus strict
+helpers for converting between float32 and integer samples.
 
 Public Types:
     - `GainmapImage`: ISO 21496-1 gainmap container
     - `GainmapMetadata`: Gainmap transformation parameters
     - `HDRImage`: Linear or transfer-encoded HDR image
     - `AppleHeicData`: Apple HEIC gainmap container
+
+Sample conversions:
+    - `float32_to_uint8` / `uint8_to_float32`
+    - `float32_to_uint16` / `uint16_to_float32`
 """
 
+from .type_conversion import (
+    float32_to_uint8,
+    float32_to_uint16,
+    uint8_to_float32,
+    uint16_to_float32,
+)
 from .types import AppleHeicData, GainmapImage, GainmapMetadata, HDRImage
 
 __all__ = [
@@ -17,4 +28,8 @@ __all__ = [
     "GainmapImage",
     "GainmapMetadata",
     "HDRImage",
+    "float32_to_uint8",
+    "float32_to_uint16",
+    "uint8_to_float32",
+    "uint16_to_float32",
 ]

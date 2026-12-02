@@ -12,10 +12,12 @@ byte order used in the MPF payloads.
 from __future__ import annotations
 
 import struct
-from typing import List, Optional, Sequence
+from collections.abc import Sequence
 
 import numpy as np
 from imagecodecs import jpeg_encode
+
+from hdrconv.core import float32_to_uint8, uint16_to_float32
 
 SOI = b"\xff\xd8"
 APP1 = 0xFFE1
@@ -32,38 +34,34 @@ _MPF_SIG = b"MPF\x00"
 _MPF_TIFF_HEADER = b"MM\x00\x2a" + struct.pack(">I", 8)
 
 
-def normalize_to_uint8(
-    img_arr: np.ndarray, bit_depth: Optional[int] = None
-) -> np.ndarray:
+def normalize_to_uint8(img_arr: np.ndarray, bit_depth: int | None = None) -> np.ndarray:
     """Rescale an image array to uint8 for JPEG encoding.
 
-    Floats are treated as [0, 1]. Integer arrays deeper than 8 bits are
-    rescaled from their `bit_depth` range (the dtype's full range when not
-    given), so e.g. 10-bit 0..1023 or full-range 16-bit data maps to 0..255
-    instead of being clipped. uint8 passes through unchanged.
+    Floats are treated as [0, 1]. uint16 samples are rescaled from
+    `bit_depth` (the dtype's full 16-bit range when omitted). uint8 passes
+    through unchanged. Quantization is delegated to the strict converters in
+    `hdrconv.core`.
     """
+    img_arr = np.asarray(img_arr)
     if img_arr.dtype == np.uint8:
         return img_arr
     if np.issubdtype(img_arr.dtype, np.floating):
-        return np.clip(np.round(img_arr * 255), 0, 255).astype(np.uint8)
-    if bit_depth is None:
-        bit_depth = img_arr.dtype.itemsize * 8
-    if bit_depth <= 8:
-        return np.clip(img_arr, 0, 255).astype(np.uint8)
-    max_value = (1 << bit_depth) - 1
-    scaled = np.round(img_arr.astype(np.float32) * (255.0 / max_value))
-    return np.clip(scaled, 0, 255).astype(np.uint8)
+        arr32 = np.clip(np.asarray(img_arr, dtype=np.float32), 0.0, 1.0)
+        return float32_to_uint8(arr32)
+    if img_arr.dtype == np.uint16:
+        depth = 16 if bit_depth is None else bit_depth
+        return float32_to_uint8(uint16_to_float32(img_arr, depth))
+    raise TypeError(f"JPEG input must be uint8, uint16 or float, got {img_arr.dtype}.")
 
 
 def encode_jpeg(img_arr: np.ndarray, quality: int = 95) -> bytes:
     """Encode a numpy array as baseline JPEG with 4:4:4 chroma subsampling.
 
-    Accepts uint8, float ([0, 1] range) or deeper integer arrays (rescaled
-    from the dtype's full range — use `normalize_to_uint8` first when the
-    true bit depth is known), shaped (H, W), (H, W, 1), (H, W, 3) or
-    (H, W, 4); single-channel input becomes grayscale JPEG and an alpha
-    channel is dropped. No metadata segments are embedded — callers add
-    ICC/MPF/XMP segments via `insert_segments`.
+    Accepts uint8, float ([0, 1] range) or uint16 (assumed full-range unless
+    `normalize_to_uint8` is called first with the true bit depth), shaped
+    (H, W), (H, W, 1), (H, W, 3) or (H, W, 4); single-channel input becomes
+    grayscale JPEG and an alpha channel is dropped. No metadata segments are
+    embedded — callers add ICC/MPF/XMP segments via `insert_segments`.
     """
     img_arr = normalize_to_uint8(img_arr)
 
@@ -89,7 +87,7 @@ def build_segment(marker: int, payload: bytes) -> bytes:
     return struct.pack(">HH", marker, len(payload) + 2) + payload
 
 
-def build_icc_segments(icc: Optional[bytes]) -> List[bytes]:
+def build_icc_segments(icc: bytes | None) -> list[bytes]:
     """Split an ICC profile into chunked APP2 segments (ICC.1 Annex B).
 
     Returns an empty list when `icc` is None or empty, so results can be

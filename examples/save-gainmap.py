@@ -4,9 +4,10 @@ Example: save ISO 21496-1 baseline and gainmap
 
 import argparse
 
-import hdrconv.io as io
-from hdrconv.io import build_icc_segments, encode_jpeg, insert_segments
 import numpy as np
+
+from hdrconv import io
+from hdrconv.io import build_icc_segments, encode_jpeg, insert_segments
 
 
 def main():

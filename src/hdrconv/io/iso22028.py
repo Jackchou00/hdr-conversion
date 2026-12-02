@@ -14,11 +14,15 @@ Public APIs:
 import inspect
 import struct
 
-from hdrconv.core import HDRImage
-
-from imagecodecs import avif_encode, avif_decode
 import numpy as np
+from imagecodecs import avif_decode, avif_encode
 
+from hdrconv.core import (
+    HDRImage,
+    float32_to_uint16,
+    uint8_to_float32,
+    uint16_to_float32,
+)
 
 try:
     _AVIF_ENCODE_SUPPORTS_MATRIX = "matrix" in inspect.signature(avif_encode).parameters
@@ -125,13 +129,15 @@ def read_22028_pq(filepath: str) -> HDRImage:
     image_array = avif_decode(avif_bytes, numthreads=-1)
     # Normalize samples to [0, 1] using the actual coded bit depth.
     if image_array.dtype == np.uint8:
-        bit_depth = 8
+        image_array = uint8_to_float32(image_array)
     else:
+        if image_array.dtype != np.uint16:
+            raise TypeError(f"Unexpected AVIF sample dtype: {image_array.dtype}.")
         bit_depth = _parse_avif_bit_depth(avif_bytes)
         if bit_depth not in (10, 12):
             # Fall back to the most common HDR AVIF depth.
             bit_depth = 10
-    image_array = (image_array / float((1 << bit_depth) - 1)).astype(np.float32)
+        image_array = uint16_to_float32(image_array, bit_depth)
 
     color_space_map = {1: "bt709", 9: "bt2020", 12: "p3"}
     color_space = color_space_map.get(_parse_avif_primaries(avif_bytes), "bt2020")
@@ -176,10 +182,9 @@ def write_22028_pq(data: HDRImage, filepath: str) -> None:
     primaries_code = primaries_map.get(data.get("color_space", "bt2020"), 9)
     transfer_code = transfer_map.get(data["transfer_function"], 16)
 
-    np_array = np.clip(data["data"], 0, 1)
-    # scale to [0, 1023]
-    np_array = np.round(np_array * 1023.0)
-    np_array = np_array.astype(np.uint16)
+    # Writer always emits 10-bit PQ samples.
+    pq_f32 = np.clip(np.asarray(data["data"], dtype=np.float32), 0.0, 1.0)
+    np_array = float32_to_uint16(pq_f32, bitdepth=10)
 
     encode_kwargs = dict(
         level=90,

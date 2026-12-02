@@ -6,7 +6,7 @@ Demonstrates low-level control over Gainmap metadata for research.
 
 import argparse
 
-import hdrconv.io as io
+from hdrconv import io
 
 
 def main():

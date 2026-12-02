@@ -27,7 +27,6 @@ import shutil
 import struct
 import subprocess
 import tempfile
-from typing import Optional, Tuple
 
 import cv2
 import numpy as np
@@ -37,7 +36,7 @@ from PIL import Image
 from hdrconv.core import GainmapImage, GainmapMetadata
 
 
-def _check_dependencies() -> Tuple[bool, list[str]]:
+def _check_dependencies() -> tuple[bool, list[str]]:
     """Check if required external tools are available.
 
     Returns:
@@ -51,7 +50,7 @@ def _check_dependencies() -> Tuple[bool, list[str]]:
     return len(missing) == 0, missing
 
 
-def _get_original_resolution(filepath: str) -> Tuple[int, int]:
+def _get_original_resolution(filepath: str) -> tuple[int, int]:
     """Get the original image resolution from HEIC metadata using pillow_heif.
 
     Returns:
@@ -232,7 +231,7 @@ def _find_tmap_item_ids(file_path: str) -> list[int]:
     return ids
 
 
-def _dump_tmap_bytes(file_path: str, temp_dir: str) -> Optional[bytes]:
+def _dump_tmap_bytes(file_path: str, temp_dir: str) -> bytes | None:
     """Dump tmap bytes from HEIC file."""
     ids = _find_tmap_item_ids(file_path)
     if not ids:
@@ -252,7 +251,7 @@ def _dump_tmap_bytes(file_path: str, temp_dir: str) -> Optional[bytes]:
     return data
 
 
-def _parse_gainmapmax_offset_from_tmap(tmap_data: bytes) -> Tuple[float, float]:
+def _parse_gainmapmax_offset_from_tmap(tmap_data: bytes) -> tuple[float, float]:
     """Parse gainmapmax and offset from tmap data.
 
     Observed iOS tmap layouts store gainmapmax in one of two repeated triplets:
@@ -281,9 +280,9 @@ def _parse_gainmapmax_offset_from_tmap(tmap_data: bytes) -> Tuple[float, float]:
 def _select_grid_layout(
     tile_count: int,
     tile_size: int,
-    real_width: Optional[int] = None,
-    real_height: Optional[int] = None,
-) -> Tuple[int, int]:
+    real_width: int | None = None,
+    real_height: int | None = None,
+) -> tuple[int, int]:
     """Select the tile grid that best matches the real image dimensions."""
     candidates = []
 
@@ -332,9 +331,9 @@ def _select_grid_layout(
 def _detect_grid_parameters(
     tile_count: int,
     first_tile_path: str,
-    real_width: Optional[int] = None,
-    real_height: Optional[int] = None,
-) -> Tuple[int, int, int]:
+    real_width: int | None = None,
+    real_height: int | None = None,
+) -> tuple[int, int, int]:
     """Auto-detect grid layout and tile size from the first tile.
 
     Returns:
@@ -354,11 +353,11 @@ def _detect_grid_parameters(
 
 def read_ios_hdr_screenshot(
     filepath: str,
-    grid_cols: Optional[int] = None,
-    grid_rows: Optional[int] = None,
+    grid_cols: int | None = None,
+    grid_rows: int | None = None,
     tile_size: int = 512,
-    real_width: Optional[int] = None,
-    real_height: Optional[int] = None,
+    real_width: int | None = None,
+    real_height: int | None = None,
 ) -> GainmapImage:
     """Read iOS HDR screenshot HEIC file.
 

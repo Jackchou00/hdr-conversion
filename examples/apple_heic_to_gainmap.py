@@ -7,9 +7,7 @@ keeping the baseline in P3 and embedding the Display P3 ICC profile.
 
 import argparse
 
-import hdrconv.io as io
-import hdrconv.convert as convert
-import hdrconv.identify as identify
+from hdrconv import convert, identify, io
 
 
 def main():

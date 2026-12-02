@@ -15,15 +15,14 @@ Note:
 """
 
 import shutil
-import pillow_heif
-import numpy as np
-from PIL import Image
-from typing import Tuple, Optional
 from pathlib import Path
+
+import numpy as np
+import pillow_heif
 from exiftool import ExifToolHelper
+from PIL import Image
 
 from hdrconv.core import AppleHeicData
-
 
 # According to Apple documentation, the URN for the HDR gain map auxiliary image is fixed.
 HDR_GAIN_MAP_URN = "urn:com:apple:photo:2020:aux:hdrgainmap"
@@ -48,8 +47,8 @@ def _heif_image_to_uint8_array(image) -> np.ndarray:
         )[:, : width * channels]
         if channels > 1:
             arr = arr.reshape(height, width, channels)
-        # 10/12-bit data is scaled to the full 16-bit range, so the top
-        # 8 bits carry the image content.
+        # Apple HEIC path intentionally keeps the legacy top-8-bit truncation
+        # instead of the library's strict rounded conversion.
         return (arr >> 8).astype(np.uint8)
 
     pil_image = Image.frombytes(
@@ -65,7 +64,7 @@ def _heif_image_to_uint8_array(image) -> np.ndarray:
 
 def _read_base_gain_map_and_icc(
     input_path: str,
-) -> Tuple[np.ndarray, Optional[np.ndarray], Optional[bytes]]:
+) -> tuple[np.ndarray, np.ndarray | None, bytes | None]:
     """Read the Apple HEIC base image, gain map, and embedded ICC profile."""
     try:
         heif_file = pillow_heif.read_heif(input_path, convert_hdr_to_8bit=False)
@@ -97,7 +96,7 @@ def _read_base_gain_map_and_icc(
     return base_image_np, gain_map_np, heif_file.info.get("icc_profile")
 
 
-def read_base_and_gain_map(input_path: str) -> Tuple[np.ndarray, Optional[np.ndarray]]:
+def read_base_and_gain_map(input_path: str) -> tuple[np.ndarray, np.ndarray | None]:
     """Read the base image and HDR gain map from an Apple HEIC file.
 
     The gain map is typically one-quarter the base image resolution and is
