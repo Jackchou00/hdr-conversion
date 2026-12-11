@@ -81,9 +81,7 @@ import hdrconv.io as io
 import hdrconv.convert as convert
 
 # Read pure PQ HDR data; color metadata is caller-supplied
-pq_data = io.read_22028(
-    "image.avif", color_space="bt2020", transfer_function="pq"
-)
+pq_data = io.read_22028("image.avif", color_space="bt2020", transfer_function="pq")
 
 # BT.2020 SDR profile: the auto-generated baseline is sRGB-encoded, not PQ/HLG
 with open("icc/bt2020_sdr.icc", "rb") as f:

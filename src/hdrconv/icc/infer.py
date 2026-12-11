@@ -7,17 +7,10 @@ from dataclasses import dataclass
 
 import colour
 import numpy as np
-from colour.adaptation import matrix_chromatic_adaptation_VonKries
 
 from hdrconv.core import Primaries, Transfer, Usage
 from hdrconv.icc.colorconvert import read_icc_primaries_matrix
 from hdrconv.icc.transfer import linearize_array_with_icc
-
-_D50 = np.array([0.96422, 1.0, 0.82521])
-_D65 = np.array([0.95047, 1.0, 1.08883])
-_FIXED_ADAPTATION = matrix_chromatic_adaptation_VonKries(
-    _D50, _D65, transform="Bradford"
-)
 
 _PRIMARY_TARGETS = {
     Primaries.SRGB_709: colour.RGB_COLOURSPACES["sRGB"].primaries,
@@ -101,11 +94,10 @@ def infer_primaries(icc: bytes) -> tuple[Primaries | None, str, float | None]:
             return primaries, "cicp", 0.0
 
     pcs = read_icc_primaries_matrix(icc)
-    candidates = [("pcs", pcs)]
     chad = _read_chad(icc)
-    if chad is not None:
-        candidates.append(("chad", np.linalg.inv(chad) @ pcs))
-    candidates.append(("bradford", _FIXED_ADAPTATION @ pcs))
+    if chad is None:
+        return None, "unknown", None
+    candidates = [("chad", np.linalg.inv(chad) @ pcs)]
 
     best: tuple[float, Primaries, str] | None = None
     for source, matrix in candidates:
