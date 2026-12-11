@@ -1,111 +1,120 @@
-"""Build clean ICC fixtures for the project's icc/ directory."""
+"""Generate the repository's ICC v4.4 RGB profiles without source assets."""
 
 from __future__ import annotations
 
+import argparse
 import io
 import struct
-import sys
+from hashlib import md5
 from pathlib import Path
 
+import colour
 import numpy as np
 from colour.adaptation import matrix_chromatic_adaptation_VonKries
 from PIL import ImageCms
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-import icc_infer_probe as probe  # noqa: E402
+OUT = Path(__file__).resolve().parents[1] / "icc"
+D50 = np.array([0.9642, 1.0, 0.8249])  # ICC PCS illuminant
+D65_XY = (0.3127, 0.3290)
+D65 = colour.xy_to_XYZ(D65_XY)
+CHAD = matrix_chromatic_adaptation_VonKries(D65, D50, transform="Bradford")
 
-ROOT = Path(__file__).resolve().parents[1]
-OUT = ROOT / "icc"
-
-D50 = np.array([0.96422, 1.0, 0.82521])
-D65 = np.array([0.95047, 1.0, 1.08883])
-CHAD = matrix_chromatic_adaptation_VonKries(D50, D65, transform="Bradford")
-CHAD_PAYLOAD = (
-    b"sf32"
-    + bytes(4)
-    + struct.pack(">9i", *(int(round(v * 65536)) for v in CHAD.ravel()))
-)
-
-KEEP_TAGS = {"rXYZ", "gXYZ", "bXYZ", "wtpt", "chad", "rTRC", "gTRC", "bTRC"}
+SPACES = {
+    "srgb": ("sRGB", 1),
+    "p3": ("Display P3", 12),
+    "bt2020": ("ITU-R BT.2020", 9),
+}
+TRANSFERS = {"sdr": ("sRGB transfer", None), "pq": ("PQ", 16), "hlg": ("HLG", 18)}
 
 
-def entries(icc: bytes) -> list[tuple[str, int, int]]:
-    count = struct.unpack_from(">I", icc, 128)[0]
-    result = []
-    for i in range(count):
-        off = 132 + i * 12
-        sig = icc[off : off + 4].decode("ascii", errors="replace")
-        data_off, size = struct.unpack_from(">II", icc, off + 4)
-        result.append((sig, data_off, size))
-    return result
+def fixed(values: np.ndarray | tuple[float, ...]) -> bytes:
+    return b"".join(struct.pack(">i", round(float(value) * 65536)) for value in values)
 
 
-def build(
-    source: bytes,
-    cicp: tuple[int, int, int, int] | None,
-    trc_source: bytes | None = None,
-) -> bytes:
-    """Rebuild a minimal profile from `source`; `trc_source` overrides the TRC tags."""
-    kept = [(sig, off, size) for sig, off, size in entries(source) if sig in KEEP_TAGS]
-    sigs = [sig for sig, _, _ in kept]
-    payloads = {sig: source[off : off + size] for sig, off, size in kept}
+def mluc(text: str) -> bytes:
+    encoded = text.encode("utf-16-be")
+    return (
+        b"mluc\0\0\0\0"
+        + struct.pack(">II4sII", 1, 12, b"enUS", len(encoded), 28)
+        + encoded
+    )
 
-    payloads["chad"] = CHAD_PAYLOAD
-    if "chad" not in sigs:
-        sigs.append("chad")
 
-    if trc_source is not None:
-        for sig, off, size in entries(trc_source):
-            if sig in {"rTRC", "gTRC", "bTRC"}:
-                payloads[sig] = trc_source[off : off + size]
+def xyz(values: np.ndarray) -> bytes:
+    return b"XYZ \0\0\0\0" + fixed(values)
 
-    if cicp is not None:
-        payloads["cicp"] = b"cicp" + bytes(4) + bytes(cicp)
-        if "cicp" not in sigs:
-            sigs.append("cicp")
 
-    table_size = 4 + 12 * len(sigs)
+def sdr_curve() -> bytes:
+    # Keep an sRGB fallback for readers that do not handle the cicp tag.
+    # ICC parametricCurveType 3: (a*x+b)**g above d, c*x below.
+    return (
+        b"para\0\0\0\0"
+        + struct.pack(">HH", 3, 0)
+        + fixed((2.4, 1 / 1.055, 0.055 / 1.055, 1 / 12.92, 0.04045))
+    )
+
+
+def build_profile(space: str, transfer: str) -> bytes:
+    space_name, primaries_code = SPACES[space]
+    transfer_name, transfer_code = TRANSFERS[transfer]
+    primaries = colour.RGB_COLOURSPACES[space_name].primaries
+    colorants = CHAD @ colour.normalised_primary_matrix(primaries, D65_XY)
+    trc = sdr_curve()
+    tags = {
+        b"desc": mluc(f"{space_name} ({transfer_name})"),
+        b"cprt": mluc("MIT License (hdr-conversion contributors)"),
+        b"wtpt": xyz(D50),
+        b"chad": b"sf32\0\0\0\0" + fixed(CHAD.ravel()),
+        b"rXYZ": xyz(colorants[:, 0]),
+        b"gXYZ": xyz(colorants[:, 1]),
+        b"bXYZ": xyz(colorants[:, 2]),
+        b"rTRC": trc,
+        b"gTRC": trc,
+        b"bTRC": trc,
+    }
+    if transfer_code is not None:
+        # CICP matrix 0 and range 1 describe full-range RGB.
+        tags[b"cicp"] = b"cicp\0\0\0\0" + bytes((primaries_code, transfer_code, 0, 1))
+
+    header = bytearray(128)
+    struct.pack_into(">I4s4s4s", header, 8, 0x04400000, b"mntr", b"RGB ", b"XYZ ")
+    struct.pack_into(">6H", header, 24, 2026, 1, 1, 0, 0, 0)  # deterministic date
+    header[36:40] = b"acsp"
+    header[68:80] = fixed(D50)
+
+    table = bytearray(struct.pack(">I", len(tags)))
     body = bytearray()
-    table = bytearray(struct.pack(">I", len(sigs)))
+    body_start = 128 + 4 + 12 * len(tags)
+    offsets = {}
+    for signature, payload in tags.items():
+        if payload not in offsets:
+            offsets[payload] = body_start + len(body)
+            body.extend(payload)
+            body.extend(bytes(-len(payload) % 4))
+        table.extend(struct.pack(">4sII", signature, offsets[payload], len(payload)))
 
-    for sig in sigs:
-        while (128 + table_size + len(body)) % 4:
-            body.append(0)
-        offset = 128 + table_size + len(body)
-        payload = payloads[sig]
-        table += sig.encode("ascii") + struct.pack(">II", offset, len(payload))
-        body += payload
-
-    out = bytearray(source[:128]) + table + body
-    struct.pack_into(">I", out, 0, len(out))
-    return bytes(out)
+    profile = header + table + body
+    struct.pack_into(">I", profile, 0, len(profile))
+    # Profile flags, rendering intent and ID are already zero for the ICC ID hash.
+    profile[84:100] = md5(profile, usedforsecurity=False).digest()
+    return bytes(profile)
 
 
 def main() -> None:
-    OUT.mkdir(exist_ok=True)
-
-    srgb = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
-    p3 = probe.extract_icc(Path("images/appleheic.HEIC"))["baseline"]
-    bt2020 = Path("temp/iso21496_gainmap.icc").read_bytes()
-    assert p3 is not None
-
-    srgb_profile = build(srgb, None)
-    p3_profile = build(p3, None)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output-dir", type=Path, default=OUT)
+    out = parser.parse_args().output_dir
     profiles = {
-        "srgb_sdr.icc": srgb_profile,
-        "p3_sdr.icc": p3_profile,
-        # BT.2020 SDR = BT.2020 primaries + sRGB (709) TRC.
-        "bt2020_sdr.icc": build(bt2020, None, trc_source=srgb_profile),
-        "p3_hlg.icc": build(p3, (12, 18, 1, 1)),
-        "p3_pq.icc": build(p3, (12, 16, 1, 1)),
-        "bt2020_hlg.icc": build(bt2020, (9, 18, 9, 1)),
-        "bt2020_pq.icc": build(bt2020, (9, 16, 9, 1)),
+        f"{space}_{transfer}.icc": build_profile(space, transfer)
+        for space in SPACES
+        for transfer in (TRANSFERS if space != "srgb" else ("sdr",))
     }
+    for data in profiles.values():
+        ImageCms.getOpenProfile(io.BytesIO(data))
 
+    out.mkdir(parents=True, exist_ok=True)
     for name, data in profiles.items():
-        profile = ImageCms.ImageCmsProfile(io.BytesIO(data))
-        _ = profile.profile  # force Pillow to parse the profile
-        path = OUT / name
+        path = out / name
         path.write_bytes(data)
         print(f"{path}: {len(data)} bytes")
 
