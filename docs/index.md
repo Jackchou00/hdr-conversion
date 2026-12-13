@@ -54,7 +54,7 @@ Data structures for HDR representation:
 
 - `GainmapImage` - Baseline + gainmap + metadata
 - `GainmapMetadata` - ISO 21496-1 parameters
-- `Image` - Array + color/sample metadata
+- `ColourImage` - Array + color/sample metadata
 - `AppleHeicData` - Apple format data
 
 ### Conversion (`hdrconv.convert`)
@@ -72,7 +72,7 @@ Reading and writing functions:
 
 - `read_21496()` (JPEG, HEIF, AVIF) / `write_21496()` (JPEG)
 - `read_ultrahdr()` / `write_ultrahdr()`
-- `read_22028()` (AVIF/PNG/TIFF) / `write_22028_pq()`
+- `read_22028()` (AVIF/PNG/TIFF) / `write_22028()` (PQ AVIF/PNG/TIFF)
 - `read_apple_heic()` (Experimental)
 - `read_ios_hdr_screenshot()` (Experimental)
 
@@ -87,7 +87,6 @@ Format detection utilities:
 ## Documentation Sections
 
 - **[API Reference](api/index.md)** - API documentation
-- **[Examples](examples.md)** - Practical use cases
 
 ## Use Cases
 
