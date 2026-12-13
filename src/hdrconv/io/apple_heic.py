@@ -1,18 +1,4 @@
-"""Apple HEIC HDR format I/O operations.
-
-This module provides functions for reading Apple's proprietary HDR format
-from iPhone HEIC photos, which contains a base SDR image and a single-channel
-gain map as an auxiliary image.
-
-Public APIs:
-    - `read_apple_heic`: Read HEIC file to AppleHeicData
-
-The gain map uses Apple's URN (urn:com:apple:photo:2020:aux:hdrgainmap) and
-is stored at 1/4 resolution of the main image.
-
-Note:
-    Requires exiftool to be installed for headroom metadata extraction.
-"""
+"""Read Apple HEIC base images, auxiliary gainmaps and headroom."""
 
 import shutil
 from pathlib import Path
@@ -23,18 +9,13 @@ from exiftool import ExifToolHelper
 from PIL import Image
 
 from hdrconv.core import AppleHeicData
-
-# According to Apple documentation, the URN for the HDR gain map auxiliary image is fixed.
-HDR_GAIN_MAP_URN = "urn:com:apple:photo:2020:aux:hdrgainmap"
+from hdrconv.identify.apple_heic import HDR_GAIN_MAP_URN
 
 
 def _heif_image_to_uint8_array(image) -> np.ndarray:
-    """Convert a pillow_heif image (main or auxiliary) to a uint8 numpy array.
+    """Decode padded HEIF rows, keeping the high byte of 16-bit samples.
 
-    pillow_heif returns 10/12-bit HEIC data as 16-bit modes ('RGB;16',
-    'RGBA;16', 'L;16') scaled to the full 16-bit range. These are raw-decoder
-    modes that PIL's Image.frombytes rejects, so they are parsed with numpy
-    (respecting the row stride) and downshifted to 8 bits.
+    Pillow cannot decode pillow_heif raw 16-bit RGB modes directly.
     """
     mode = image.mode
     if mode.endswith(";16"):
@@ -47,8 +28,6 @@ def _heif_image_to_uint8_array(image) -> np.ndarray:
         )[:, : width * channels]
         if channels > 1:
             arr = arr.reshape(height, width, channels)
-        # Apple HEIC path intentionally keeps the legacy top-8-bit truncation
-        # instead of the library's strict rounded conversion.
         return (arr >> 8).astype(np.uint8)
 
     pil_image = Image.frombytes(
@@ -66,53 +45,31 @@ def _read_base_gain_map_and_icc(
     input_path: str,
 ) -> tuple[np.ndarray, np.ndarray | None, bytes | None]:
     """Read the Apple HEIC base image, gain map, and embedded ICC profile."""
-    try:
-        heif_file = pillow_heif.read_heif(input_path, convert_hdr_to_8bit=False)
-    except Exception as e:
-        print(f"Error: Unable to read HEIC file '{input_path}': {e}")
-        raise
-
-    # Base Image
+    heif_file = pillow_heif.read_heif(input_path, convert_hdr_to_8bit=False)
     base_image_np = _heif_image_to_uint8_array(heif_file)
 
-    # Gain Map
-    gain_map_np = None  # Default to None if not found
-
-    # Check if 'aux' metadata exists and if our desired URN is one of its keys
-    if "aux" in heif_file.info and HDR_GAIN_MAP_URN in heif_file.info["aux"]:
-        gain_map_ids = heif_file.info["aux"][HDR_GAIN_MAP_URN]
-
-        if gain_map_ids:
-            try:
-                # Take the first ID from the list
-                gain_map_id = gain_map_ids[0]
-                # Use the ID to get the auxiliary image object
-                aux_image = heif_file.get_aux_image(gain_map_id)
-                gain_map_np = _heif_image_to_uint8_array(aux_image)
-            except Exception as e:
-                # Handle rare cases where the ID exists but the image data cannot be extracted
-                print(f"Warning: Unable to extract gain map with ID {gain_map_id}: {e}")
+    gain_map_np = None
+    gain_map_ids = heif_file.info.get("aux", {}).get(HDR_GAIN_MAP_URN)
+    if gain_map_ids:
+        gain_map_id = gain_map_ids[0]
+        try:
+            gain_map_np = _heif_image_to_uint8_array(
+                heif_file.get_aux_image(gain_map_id)
+            )
+        except Exception as error:
+            print(f"Warning: Unable to extract gain map with ID {gain_map_id}: {error}")
 
     return base_image_np, gain_map_np, heif_file.info.get("icc_profile")
 
 
 def read_base_and_gain_map(input_path: str) -> tuple[np.ndarray, np.ndarray | None]:
-    """Read the base image and HDR gain map from an Apple HEIC file.
-
-    The gain map is typically one-quarter the base image resolution and is
-    single-channel. This compatibility wrapper intentionally omits color
-    metadata; ``read_apple_heic`` retains it for the conversion pipeline.
-    """
+    """Read the base and optional gainmap without ICC or headroom metadata."""
     base, gainmap, _ = _read_base_gain_map_and_icc(input_path)
     return base, gainmap
 
 
 def _check_exiftool_installed() -> None:
-    """Check if exiftool is installed and accessible.
-
-    Raises:
-        RuntimeError: If exiftool is not found in PATH.
-    """
+    """Require exiftool on PATH."""
     if shutil.which("exiftool") is None:
         raise RuntimeError(
             "exiftool is not installed or not found in PATH. "
@@ -124,25 +81,12 @@ def _check_exiftool_installed() -> None:
 
 
 def get_headroom(file_path: str | Path, use_makernote: bool = False) -> float:
-    """Extract HDR headroom from Apple HEIC metadata.
+    """Read the peak brightness multiplier with exiftool.
 
-    Apple uses headroom instead of GainMap Min and Max.
-    Formula: hdr_rgb = sdr_rgb * (1.0 + (headroom - 1.0) * gainmap)
+    Prefer XMP unless ``use_makernote`` is true. Fall back to the other
+    source when the preferred metadata is missing.
 
-    Args:
-        file_path: Path to the HEIC file.
-        use_makernote: If True, prefer MakerNotes over XMP metadata.
-
-    Returns:
-        HDR headroom value (peak luminance ratio).
-
-    Raises:
-        RuntimeError: If exiftool is not installed.
-        ValueError: If neither XMP nor MakerNotes headroom metadata is found.
-
-    See Also:
-        - https://developer.apple.com/documentation/appkit/applying-apple-hdr-effect-to-your-photos
-        - https://github.com/johncf/apple-hdr-heic (metadata extraction reference)
+    See https://developer.apple.com/documentation/appkit/applying-apple-hdr-effect-to-your-photos
     """
     _check_exiftool_installed()
 
@@ -161,63 +105,26 @@ def get_headroom(file_path: str | Path, use_makernote: bool = False) -> float:
             "and accessible in your PATH."
         ) from e
 
-    if "XMP:HDRGainMapHeadroom" in metadata and not use_makernote:
+    headroom = metadata.get("MakerNotes:HDRHeadroom")
+    gain = metadata.get("MakerNotes:HDRGain")
+    missing_notes = headroom is None or gain is None
+    if "XMP:HDRGainMapHeadroom" in metadata and (not use_makernote or missing_notes):
         return float(metadata["XMP:HDRGainMapHeadroom"])
-
-    maker33 = metadata.get("MakerNotes:HDRHeadroom")
-    maker48 = metadata.get("MakerNotes:HDRGain")
-
-    if maker33 is None or maker48 is None:
-        # MakerNotes missing: fall back to XMP if available (mirror of the
-        # XMP-preferred path falling back to MakerNotes above).
-        if "XMP:HDRGainMapHeadroom" in metadata:
-            return float(metadata["XMP:HDRGainMapHeadroom"])
+    if missing_notes:
         raise ValueError(
             "Cannot extract HDR headroom: neither XMP:HDRGainMapHeadroom nor "
             "MakerNotes:HDRHeadroom/HDRGain found in file metadata."
         )
 
-    if maker33 < 1.0:
-        if maker48 <= 0.01:
-            stops = -20.0 * maker48 + 1.8
-        else:
-            stops = -0.101 * maker48 + 1.601
+    if headroom < 1.0:
+        stops = 1.8 - 20.0 * gain if gain <= 0.01 else 1.601 - 0.101 * gain
     else:
-        if maker48 <= 0.01:
-            stops = -70.0 * maker48 + 3.0
-        else:
-            stops = -0.303 * maker48 + 2.303
-
-    headroom = 2.0 ** max(stops, 0.0)
-    return headroom
+        stops = 3.0 - 70.0 * gain if gain <= 0.01 else 2.303 - 0.303 * gain
+    return 2.0 ** max(stops, 0.0)
 
 
 def read_apple_heic(filepath: str) -> AppleHeicData:
-    """Read Apple HEIC HDR file with gain map.
-
-    Extracts the base SDR image, HDR gain map, and headroom metadata from
-    iPhone HEIC photos containing Apple's proprietary HDR format.
-
-    Args:
-        filepath: Path to the Apple HEIC file.
-
-    Returns:
-        AppleHeicData dict containing:
-        - ``base`` (np.ndarray): SDR image, uint8, shape (H, W, 3), Display P3.
-        - ``gainmap`` (np.ndarray): Gain map, uint8, shape (H, W, 1), 1/4 resolution.
-        - ``headroom`` (float): Peak luminance headroom, typically 2.0-8.0.
-
-    Raises:
-        ValueError: If base image, gainmap, or headroom cannot be extracted.
-
-    Note:
-        Requires exiftool to be installed and accessible in PATH for
-        headroom extraction from EXIF/MakerNotes metadata.
-
-    See Also:
-        - `apple_heic_to_hdr`: Convert AppleHeicData to linear HDR.
-        - `has_gain_map`: Check if HEIC file contains gain map.
-    """
+    """Read the base, ICC profile, gainmap and headroom. Requires exiftool."""
 
     base, gainmap, icc_profile = _read_base_gain_map_and_icc(filepath)
     headroom = get_headroom(filepath)

@@ -1,4 +1,4 @@
-"""Image array with explicit color and sample metadata."""
+"""Calibrated colour image with explicit transfer and primaries."""
 
 from __future__ import annotations
 
@@ -8,8 +8,6 @@ from typing import Any
 
 import colour
 import numpy as np
-
-from .type_conversion import uint16_to_float32, uint8_to_float32
 
 _REFERENCE_WHITE_NITS = 203.0
 
@@ -39,52 +37,38 @@ class Transfer(StrEnum):
     HLG = "hlg"
 
 
-class Usage(StrEnum):
-    SDR = "sdr"
-    HDR = "hdr"
-    GAINMAP = "gainmap"
-
-
 @dataclass(frozen=True, slots=True, kw_only=True)
-class Image:
-    """Array plus the metadata needed to interpret its samples."""
+class ColourImage:
+    """Floating-point samples with a transfer function and optional primaries.
+
+    The source ICC stays on EncodedImage because colour transforms can invalidate it.
+    """
 
     data: np.ndarray
-    usage: Usage
     transfer: Transfer
-    bit_depth: int | None = None
     primaries: Primaries | None = None
-    icc_profile: bytes | None = None
 
     def __post_init__(self) -> None:
         data = np.asarray(self.data)
+        if not np.issubdtype(data.dtype, np.floating):
+            raise TypeError(
+                "ColourImage samples must be floating point; use EncodedImage "
+                "for integer/file samples and resolve it first."
+            )
         object.__setattr__(self, "data", data)
-
-        if self.bit_depth is not None:
-            if not isinstance(self.bit_depth, (int, np.integer)):
-                raise TypeError("bit_depth must be an integer or None")
-            if not 1 <= int(self.bit_depth) <= 16:
-                raise ValueError("bit_depth must be in [1, 16]")
-        elif data.ndim > 0 and np.issubdtype(data.dtype, np.integer):
-            raise ValueError("bit_depth is required for integer samples")
 
     def as_colourspace(self) -> Any | None:
         if self.primaries is None:
             return None
         return colour.RGB_COLOURSPACES[_PRIMARY_TO_COLOURSPACE[self.primaries.value]]
 
-    def to_linear(self) -> Image:
-        data = self.data
-        if np.issubdtype(data.dtype, np.integer):
-            if data.dtype == np.uint8:
-                values = uint8_to_float32(data)
-            elif data.dtype == np.uint16 and self.bit_depth is not None:
-                values = uint16_to_float32(data, self.bit_depth)
-            else:
-                raise TypeError("integer samples need uint8 or uint16 with bit_depth")
-        else:
-            values = np.asarray(data, dtype=np.float32)
+    def to_linear(self) -> ColourImage:
+        """Decode the transfer function, returning linear-light samples.
 
+        PQ and HLG values are scaled so that ``1.0`` corresponds to the
+        library's 203-nit reference white.
+        """
+        values = np.asarray(self.data, dtype=np.float32)
         if self.transfer is Transfer.LINEAR:
             return replace(self, data=values, transfer=Transfer.LINEAR)
 
@@ -95,7 +79,7 @@ class Image:
             linear /= np.float32(_REFERENCE_WHITE_NITS)
         return replace(self, data=linear, transfer=Transfer.LINEAR)
 
-    def to_transfer(self, transfer: Transfer) -> Image:
+    def to_transfer(self, transfer: Transfer) -> ColourImage:
         linear = self.to_linear()
         if transfer is Transfer.LINEAR:
             return linear
@@ -108,8 +92,8 @@ class Image:
         )
         return replace(linear, data=encoded, transfer=transfer)
 
-    def to_primaries(self, primaries: Primaries) -> Image:
-        """Convert primaries through linear values, restoring the original transfer."""
+    def to_primaries(self, primaries: Primaries) -> ColourImage:
+        """Convert primaries through linear values, restoring the transfer."""
         if self.primaries is primaries:
             return self
         source = self.as_colourspace()
@@ -120,13 +104,29 @@ class Image:
         matrix = colour.matrix_RGB_to_RGB(
             source, target, chromatic_adaptation_transform=None
         )
-        data = np.tensordot(
-            np.asarray(linear.data, dtype=np.float32),
-            matrix.T,
-            axes=([-1], [0]),
-        ).astype(np.float32, copy=False)
+        data = np.tensordot(linear.data, matrix.T, axes=([-1], [0])).astype(
+            np.float32, copy=False
+        )
         converted = replace(linear, data=data, primaries=primaries)
-        return converted.to_transfer(self.transfer)
+        return (
+            converted
+            if self.transfer is Transfer.LINEAR
+            else converted.to_transfer(self.transfer)
+        )
+
+    def scale(self, factor: float) -> ColourImage:
+        """Scale luminance by ``factor``, preserving transfer and primaries.
+
+        The scaling is applied in linear light. For PQ/HLG sources the linear
+        samples are normalised so that ``1.0`` is the 203-nit reference white,
+        so ``factor`` is relative to that reference.
+        """
+        linear = self.to_linear()
+        data = (linear.data * np.float32(factor)).astype(np.float32, copy=False)
+        scaled = replace(linear, data=data)
+        if self.transfer is Transfer.LINEAR:
+            return scaled
+        return scaled.to_transfer(self.transfer)
 
 
-__all__ = ["Image", "Primaries", "Transfer", "Usage"]
+__all__ = ["ColourImage", "Primaries", "Transfer"]

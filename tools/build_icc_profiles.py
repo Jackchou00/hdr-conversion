@@ -107,7 +107,7 @@ def main() -> None:
     profiles = {
         f"{space}_{transfer}.icc": build_profile(space, transfer)
         for space in SPACES
-        for transfer in (TRANSFERS if space != "srgb" else ("sdr",))
+        for transfer in TRANSFERS
     }
     for data in profiles.values():
         ImageCms.getOpenProfile(io.BytesIO(data))

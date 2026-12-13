@@ -1,24 +1,11 @@
-"""ISO 21496-1 Gainmap JPEG I/O operations.
-
-This module provides functions for reading and writing ISO 21496-1 compliant
-gainmap JPEG files using Multi-Picture Format (MPF) container structure.
-
-Public APIs:
-    - `read_21496`: Read gainmap JPEG to GainmapImage
-    - `write_21496`: Write GainmapImage to gainmap JPEG
-
-The ISO 21496-1 format embeds a gainmap as a secondary image in an MPF
-container, with metadata stored in APP2 segments using a specific URN.
-"""
+"""Read ISO 21496-1 gainmaps from JPEG or HEIF/AVIF and write MPF JPEG."""
 
 from __future__ import annotations
 
-import io
 import shutil
 import struct
 import subprocess
 import tempfile
-import warnings
 import xml.etree.ElementTree as ET
 from collections.abc import Generator
 from fractions import Fraction
@@ -27,287 +14,32 @@ from typing import Any
 
 import numpy as np
 import pillow_heif
-from PIL import Image
 
 from hdrconv.core import (
-    GainmapImage,
+    EncodedImage,
+    GainmapMetadata,
+    GainmapPayload,
+    GainmapPlane,
     float32_to_uint16,
     uint16_to_float32,
 )
 from hdrconv.io._jpeg import (
-    assemble_mpf_file,
-    build_icc_segments,
-    build_mpf_minimal_payload,
+    APP2,
+    SOI,
+    _extract_icc,
+    _split_mpf_container,
+    _yield_jpeg_segments,
     build_segment,
-    encode_jpeg,
-    insert_segments,
-    normalize_to_uint8,
+    decode_jpeg_streams,
+    encode_gainmap_stream,
+    encode_mpf_container,
 )
+from hdrconv.io._jpeg import MPF_LABEL as MPF_LABEL
 
-# -----------------------------------------------------------------------------
-# Constants & Markers
-# -----------------------------------------------------------------------------
-
-SOI = b"\xff\xd8"
-EOI = b"\xff\xd9"
-SOS = 0xFFDA
-APP2 = 0xFFE2
-ICC_PROFILE_LABEL = b"ICC_PROFILE\x00"
-MPF_LABEL = b"MPF\x00"
-# ISO 21496-1 Signature in APP2
 ISO21496_URN = b"urn:iso:std:iso:ts:21496:-1\x00"
 ISO21496_URN_ALT = b"urn:iso:std:iso:ts:21496:-1"  # Some writers omit null
 JPEG_21496_EXTENSIONS = {".jpg", ".jpeg", ".jpe"}
 ISOBMFF_21496_EXTENSIONS = {".heic", ".heif", ".hif", ".avif", ".avifs"}
-
-# -----------------------------------------------------------------------------
-# Helper: JPEG Segment Parsing
-# -----------------------------------------------------------------------------
-
-
-def _yield_jpeg_segments(data: bytes) -> Generator[tuple[int, bytes], None, None]:
-    """Yield JPEG segments from raw file data.
-
-    Parses JPEG marker segments from the start of file up to the Start of Scan
-    (SOS) marker, yielding each segment's marker code and payload.
-
-    Args:
-        data: Raw JPEG file bytes starting with SOI marker.
-
-    Yields:
-        Tuple of (marker_code, payload) where marker_code is the 16-bit
-        marker (e.g., 0xFFE2 for APP2) and payload is the segment data
-        excluding the marker and length bytes.
-
-    Note:
-        Stops scanning at SOS to avoid parsing compressed image data.
-        Skips standalone markers (RSTn, TEM) that have no payload.
-    """
-    if data[:2] != SOI:
-        return
-
-    pos = 2
-    length = len(data)
-
-    while pos < length - 1:
-        # Find next marker 0xFF
-        if data[pos] != 0xFF:
-            pos += 1
-            continue
-
-        marker = data[pos + 1]
-        pos += 2
-
-        # Skip padding 0xFF
-        while marker == 0xFF and pos < length:
-            marker = data[pos]
-            pos += 1
-
-        marker_code = 0xFF00 | marker
-
-        # Standalone markers (no payload)
-        if marker_code == SOS:
-            yield marker_code, b""
-            break  # Stop scanning at SOS to save time
-        if marker_code == 0xFFD9:  # EOI
-            break
-        if 0xFFD0 <= marker_code <= 0xFFD7 or marker_code == 0xFF01:  # RSTn or TEM
-            continue
-
-        # Markers with payload
-        if pos + 2 > length:
-            break
-        seg_len = int.from_bytes(data[pos : pos + 2], "big")
-        # seg_len includes the 2 bytes for length itself
-        payload_start = pos + 2
-        payload_end = pos + seg_len
-
-        if payload_end > length:
-            break
-
-        yield marker_code, data[payload_start:payload_end]
-        pos = payload_end
-
-
-# -----------------------------------------------------------------------------
-# Helper: ICC & MPF Extraction
-# -----------------------------------------------------------------------------
-
-
-def _extract_icc(segments: list[tuple[int, bytes]]) -> bytes | None:
-    """Extract and reassemble ICC profile from APP2 segments.
-
-    ICC profiles may be split across multiple APP2 segments when larger
-    than the maximum segment size. This function reassembles them.
-
-    Args:
-        segments: List of (marker_code, payload) tuples from JPEG parsing.
-
-    Returns:
-        Complete ICC profile bytes if found, None otherwise.
-
-    Note:
-        Handles chunked ICC profiles with sequence numbers.
-        Warns and returns None when chunks are missing, rather than
-        assembling a corrupt profile.
-    """
-    chunks = {}
-    expected_total = None
-
-    for code, payload in segments:
-        if code == APP2 and payload.startswith(ICC_PROFILE_LABEL):
-            # Format: ID(12) + seq(1) + total(1) + data...
-            if len(payload) < 14:
-                continue
-            seq = payload[12]
-            total = payload[13]
-
-            # Validate total consistency
-            if expected_total is None:
-                expected_total = total
-            elif expected_total != total:
-                # Inconsistent total values - file may be corrupted
-                continue
-
-            chunks[seq] = payload[14:]
-
-    if not chunks:
-        return None
-
-    # Validate completeness
-    if expected_total and len(chunks) != expected_total:
-        warnings.warn(
-            f"Incomplete ICC profile: expected {expected_total} chunks, "
-            f"got {len(chunks)}; ignoring profile."
-        )
-        return None
-
-    # Assemble in order
-    return b"".join(chunks[i] for i in sorted(chunks.keys()))
-
-
-def _split_mpf_container(data: bytes) -> tuple[bytes, bytes]:
-    """Split MPF container into primary and secondary images.
-
-    Parses the Multi-Picture Format (MPF) structure to locate and
-    extract the primary baseline image and secondary gainmap image.
-
-    Args:
-        data: Complete JPEG file bytes containing MPF structure.
-
-    Returns:
-        Tuple of (primary_bytes, gainmap_bytes). If MPF parsing fails
-        or no secondary image is found, gainmap_bytes will be empty.
-
-    Note:
-        Uses MPF Index IFD to locate the offset of the second image.
-        Falls back to returning only primary if split fails.
-    """
-    if data[:2] != SOI:
-        return data, b""
-
-    # 1. Scan marker segments of the primary JPEG only (from SOI to SOS).
-    # This avoids false APP2 hits inside entropy-coded scan data.
-    pos = 2
-    data_len = len(data)
-    second_image_offset = 0
-
-    while pos < data_len - 1:
-        if data[pos] != 0xFF:
-            pos += 1
-            continue
-
-        marker_byte = data[pos + 1]
-        pos += 2
-
-        while marker_byte == 0xFF and pos < data_len:
-            marker_byte = data[pos]
-            pos += 1
-
-        marker_code = 0xFF00 | marker_byte
-
-        # Stop at SOS: markers after this point are inside compressed stream.
-        if marker_code == SOS:
-            break
-        if marker_code == 0xFFD9:  # EOI
-            break
-        if 0xFFD0 <= marker_code <= 0xFFD7 or marker_code == 0xFF01:
-            continue
-
-        if pos + 2 > data_len:
-            break
-        seg_len = int.from_bytes(data[pos : pos + 2], "big")
-        payload_start = pos + 2
-        payload_end = pos + seg_len
-        if seg_len < 2 or payload_end > data_len:
-            break
-        payload = data[payload_start:payload_end]
-
-        if marker_code == APP2 and payload.startswith(MPF_LABEL):
-            # MPF header base is at the TIFF header ("MM"/"II"), i.e. after MPF\0.
-            # Computed from payload_start (established after the 0xFF-padding skip
-            # loop) so legal fill bytes before the marker don't shift the base.
-            mpf_offset_base = payload_start + 4
-            try:
-                if len(payload) < 12:
-                    break
-
-                endian_sig = payload[4:6]
-                if endian_sig == b"MM":
-                    endian = ">"
-                elif endian_sig == b"II":
-                    endian = "<"
-                else:
-                    break
-
-                base = 4
-                first_ifd = struct.unpack(f"{endian}I", payload[8:12])[0]
-                ifd_idx = base + first_ifd
-                if ifd_idx + 2 > len(payload):
-                    break
-
-                entry_count = struct.unpack(
-                    f"{endian}H", payload[ifd_idx : ifd_idx + 2]
-                )[0]
-                cursor = ifd_idx + 2
-                entries_offset_local = 0
-
-                for _ in range(entry_count):
-                    if cursor + 12 > len(payload):
-                        break
-                    tag, _, _, val = struct.unpack(
-                        f"{endian}HHII", payload[cursor : cursor + 12]
-                    )
-                    if tag == 0xB002:
-                        entries_offset_local = val
-                        break
-                    cursor += 12
-
-                if entries_offset_local:
-                    # Read 2nd MP Entry (index 1): Attr(4), Size(4), Offset(4), Dep(4)
-                    entry2_pos = base + entries_offset_local + 16
-                    if entry2_pos + 12 <= len(payload):
-                        img2_offset = struct.unpack(
-                            f"{endian}I", payload[entry2_pos + 8 : entry2_pos + 12]
-                        )[0]
-                        if img2_offset > 0:
-                            second_image_offset = mpf_offset_base + img2_offset
-            except Exception:
-                pass
-            break
-
-        pos = payload_end
-
-    if second_image_offset > 0 and second_image_offset < data_len:
-        return data[:second_image_offset], data[second_image_offset:]
-
-    # Fallback: Return only primary if split fails
-    return data, b""
-
-
-# -----------------------------------------------------------------------------
-# ISO 21496-1 Logic
-# -----------------------------------------------------------------------------
 
 
 def _read_rational(data: bytes, offset: int, signed: bool = False) -> float:
@@ -318,136 +50,60 @@ def _read_rational(data: bytes, offset: int, signed: bool = False) -> float:
     return num / den
 
 
-def _has_iso21496_urn(payload: bytes) -> bool:
-    return payload.startswith(ISO21496_URN) or payload.startswith(ISO21496_URN_ALT)
-
-
-def _strip_iso21496_urn(payload: bytes) -> tuple[bytes, bool]:
-    if payload.startswith(ISO21496_URN):
-        return payload[len(ISO21496_URN) :], True
-    if payload.startswith(ISO21496_URN_ALT):
-        return payload[len(ISO21496_URN_ALT) :], True
-    return payload, False
-
-
-def _expected_iso21496_binary_length(payload: bytes) -> int:
-    if len(payload) < 5:
-        raise ValueError(
-            f"ISO 21496-1 metadata too short: expected at least 5 bytes, got {len(payload)}."
-        )
-    flags = payload[4]
-    channel_count = 3 if ((flags >> 7) & 1) else 1
-    return 5 + 16 + (channel_count * 40)
-
-
 def _iter_iso21496_binary_candidates(payload: bytes) -> Generator[bytes, None, None]:
-    body, had_urn = _strip_iso21496_urn(payload)
-    yield body
-
-    # A null-terminated URN match may have swallowed the first metadata byte
-    # (minimum_version high byte 0x00) of a null-less URN payload, so also
-    # yield the candidate stripped of only the null-less URN.
-    if payload.startswith(ISO21496_URN):
+    """A leading zero can be a URN terminator or the first version byte."""
+    if payload.startswith(ISO21496_URN_ALT):
+        if payload.startswith(ISO21496_URN):
+            yield payload[len(ISO21496_URN) :]
         yield payload[len(ISO21496_URN_ALT) :]
+    else:
+        yield payload
+        if len(payload) > 1:
+            yield payload[1:]
 
-    # HEIF/AVIF tmap payloads may include a leading one-byte version marker
-    # before the standard ISO 21496-1 metadata block. JPEG APP2 payloads do not.
-    if not had_urn and len(body) > 1:
-        yield body[1:]
+
+_CHANNEL_FIELDS = (
+    ("gainmap_min", True),
+    ("gainmap_max", True),
+    ("gainmap_gamma", False),
+    ("baseline_offset", True),
+    ("alternate_offset", True),
+)
 
 
-def _parse_iso21496_binary_payload(payload: bytes) -> dict[str, Any]:
+def _parse_iso21496_binary_payload(payload: bytes) -> GainmapMetadata:
     """Parse the standard ISO 21496-1 binary metadata block."""
 
-    expected_length = _expected_iso21496_binary_length(payload)
+    minimum, writer, flags = struct.unpack_from(">HHB", payload)
+    channel_count = 3 if flags & 0x80 else 1
+    expected_length = 21 + channel_count * len(_CHANNEL_FIELDS) * 8
     if len(payload) != expected_length:
         raise ValueError(
             "Invalid ISO 21496-1 metadata length: "
             f"expected {expected_length} bytes, got {len(payload)}."
         )
 
-    offset = 0
-
-    # Header
-    min_ver, writer_ver, flags = struct.unpack_from(">HHB", payload, offset)
-    offset += 5
-
-    is_multichannel = bool((flags >> 7) & 1)
-    use_base_space = bool((flags >> 6) & 1)
-
-    # Headroom
-    base_headroom = _read_rational(payload, offset, False)
-    offset += 8
-    alt_headroom = _read_rational(payload, offset, False)
-    offset += 8
-
-    # Channels
-    channel_count = 3 if is_multichannel else 1
-    channels = []
-
+    baseline_headroom = _read_rational(payload, 5)
+    alternate_headroom = _read_rational(payload, 13)
+    offset = 21
+    fields = {name: [] for name, _ in _CHANNEL_FIELDS}
     for _ in range(channel_count):
-        c = {}
-        c["min"] = _read_rational(payload, offset, True)
-        offset += 8
-        c["max"] = _read_rational(payload, offset, True)
-        offset += 8
-        c["gamma"] = _read_rational(payload, offset, False)
-        offset += 8
-        c["base_off"] = _read_rational(payload, offset, True)
-        offset += 8
-        c["alt_off"] = _read_rational(payload, offset, True)
-        offset += 8
-        channels.append(c)
+        for name, signed in _CHANNEL_FIELDS:
+            fields[name].append(_read_rational(payload, offset, signed))
+            offset += 8
 
-    # Format to Output Structure
-    # TODO: Keep source channel cardinality (1 or 3) in parsed metadata.
-    # Expansion should happen at use sites (conversion/writing), not read time.
-    def get_channel_values(key: str) -> tuple[float, ...]:
-        if is_multichannel:
-            return (channels[0][key], channels[1][key], channels[2][key])
-        else:
-            v = channels[0][key]
-            return (v,)
-
-    return {
-        "alternate_hdr_headroom": float(alt_headroom),
-        "baseline_hdr_headroom": float(base_headroom),
-        "is_multichannel": is_multichannel,
-        "use_base_colour_space": use_base_space,
-        "minimum_version": min_ver,  # Should be 0
-        "writer_version": writer_ver,
-        "alternate_offset": get_channel_values("alt_off"),
-        "baseline_offset": get_channel_values("base_off"),
-        "gainmap_min": get_channel_values("min"),
-        "gainmap_max": get_channel_values("max"),
-        "gainmap_gamma": get_channel_values("gamma"),
-    }
+    return GainmapMetadata(
+        minimum_version=minimum,
+        writer_version=writer,
+        baseline_hdr_headroom=baseline_headroom,
+        alternate_hdr_headroom=alternate_headroom,
+        is_multichannel=channel_count == 3,
+        use_base_colour_space=bool(flags & 0x40),
+        **{name: tuple(values) for name, values in fields.items()},
+    )
 
 
-def _coerce_channel_values(
-    values: Any, field_name: str, default: tuple[float, ...]
-) -> tuple[float, ...]:
-    if values is None:
-        seq = default
-    elif isinstance(values, (int, float, np.integer, np.floating)):
-        seq = (float(values),)
-    else:
-        seq = tuple(float(v) for v in values)
-
-    if len(seq) not in (1, 3):
-        raise ValueError(
-            f"Invalid {field_name}: expected 1 or 3 values, got {len(seq)}."
-        )
-    return seq
-
-
-def _to_triplet(values: tuple[float, ...]) -> tuple[float, float, float]:
-    if len(values) == 3:
-        return (values[0], values[1], values[2])
-    return (values[0], values[0], values[0])
-
-
-def _parse_iso21496_metadata(payload: bytes) -> dict[str, Any]:
+def _parse_iso21496_metadata(payload: bytes) -> GainmapMetadata:
     """Parse ISO 21496-1 metadata from JPEG APP2 or raw HEIF/AVIF tmap bytes."""
 
     last_error: Exception | None = None
@@ -462,10 +118,10 @@ def _parse_iso21496_metadata(payload: bytes) -> dict[str, Any]:
 
 def _find_iso21496_metadata(
     segment_groups: list[list[tuple[int, bytes]]],
-) -> dict[str, Any] | None:
+) -> GainmapMetadata | None:
     for segments in segment_groups:
         for code, payload in segments:
-            if code != APP2 or not _has_iso21496_urn(payload):
+            if code != APP2 or not payload.startswith(ISO21496_URN_ALT):
                 continue
             try:
                 return _parse_iso21496_metadata(payload)
@@ -672,9 +328,7 @@ def _align_uint16_to_bit_depth(arr: np.ndarray, bit_depth: int | None) -> np.nda
     if bit_depth is None or bit_depth >= 16:
         return arr
 
-    # pillow_heif 1.x returns 10/12-bit data scaled to the full 16-bit range.
-    # Map it back to native codes through the shared strict converters so the
-    # rounding policy matches the rest of the library.
+    # pillow_heif expands 10/12-bit data to the full uint16 range.
     linear = uint16_to_float32(arr, 16)
     return float32_to_uint16(linear, bit_depth)
 
@@ -682,49 +336,17 @@ def _align_uint16_to_bit_depth(arr: np.ndarray, bit_depth: int | None) -> np.nda
 def _heif_image_to_array(image: Any, bit_depth: int | None = None) -> np.ndarray:
     width, height = image.size
     mode = image.mode
-
-    if mode == "RGB":
-        row_bytes = width * 3
-        return (
-            np.frombuffer(image.data, dtype=np.uint8)
-            .reshape(height, image.stride)[:, :row_bytes]
-            .reshape(height, width, 3)
-            .copy()
-        )
-    if mode == "L":
-        return (
-            np.frombuffer(image.data, dtype=np.uint8)
-            .reshape(height, image.stride)[:, :width]
-            .reshape(height, width, 1)
-            .copy()
-        )
-    if mode == "RGBA":
-        row_bytes = width * 4
-        return (
-            np.frombuffer(image.data, dtype=np.uint8)
-            .reshape(height, image.stride)[:, :row_bytes]
-            .reshape(height, width, 4)[:, :, :3]
-            .copy()
-        )
-    if mode == "RGB;16":
-        row_samples = width * 3
-        arr = (
-            np.frombuffer(image.data, dtype=np.uint16)
-            .reshape(height, image.stride // 2)[:, :row_samples]
-            .reshape(height, width, 3)
-            .copy()
-        )
-        return _align_uint16_to_bit_depth(arr, bit_depth)
-    if mode == "L;16":
-        arr = (
-            np.frombuffer(image.data, dtype=np.uint16)
-            .reshape(height, image.stride // 2)[:, :width]
-            .reshape(height, width, 1)
-            .copy()
-        )
-        return _align_uint16_to_bit_depth(arr, bit_depth)
-
-    raise ValueError(f"Unsupported HEIF image mode: {mode}")
+    channels = {"L": 1, "RGB": 3, "RGBA": 4, "L;16": 1, "RGB;16": 3}.get(mode)
+    if channels is None:
+        raise ValueError(f"Unsupported HEIF image mode: {mode}")
+    dtype = np.uint16 if mode.endswith(";16") else np.uint8
+    samples = np.frombuffer(image.data, dtype=dtype)
+    rows = samples.reshape(height, image.stride // samples.itemsize)
+    pixels = rows[:, : width * channels].reshape(height, width, channels)
+    result = pixels[..., :3].copy()
+    if dtype == np.uint16:
+        return _align_uint16_to_bit_depth(result, bit_depth)
+    return result
 
 
 def _read_isobmff_primary_image(
@@ -748,14 +370,17 @@ def _read_isobmff_primary_image(
 
 def _try_read_isobmff_aux_image(
     filepath: str, item_id: int, bit_depth: int
-) -> np.ndarray | None:
+) -> tuple[np.ndarray, bytes | None] | None:
     heif_file = pillow_heif.read_heif(filepath, convert_hdr_to_8bit=False)
     aux_items = heif_file.info.get("aux", {})
     if not any(item_id in ids for ids in aux_items.values()):
         return None
 
     aux_image = heif_file.get_aux_image(item_id)
-    return _heif_image_to_array(aux_image, bit_depth)
+    return (
+        _heif_image_to_array(aux_image, bit_depth),
+        aux_image.info.get("icc_profile"),
+    )
 
 
 def _probe_video_item(path: str) -> tuple[int, int, str]:
@@ -821,50 +446,22 @@ def _decode_video_item_to_array(
         detail = result.stderr.decode("utf-8", errors="replace").strip()
         raise RuntimeError(f"ffmpeg decode failed for {path}\n{detail}")
 
-    if pix_fmt == "gray":
-        return (
-            np.frombuffer(result.stdout, dtype=np.uint8)
-            .reshape(height, width, 1)
-            .copy()
-        )
-    if pix_fmt.startswith("gray") and pix_fmt.endswith("le"):
-        return (
-            np.frombuffer(result.stdout, dtype=np.uint16)
-            .reshape(height, width, 1)
-            .copy()
-        )
-    if pix_fmt == "rgb24":
-        return (
-            np.frombuffer(result.stdout, dtype=np.uint8)
-            .reshape(height, width, 3)
-            .copy()
-        )
-    if pix_fmt.startswith("gbrp") and pix_fmt.endswith("le"):
-        planes = np.frombuffer(result.stdout, dtype=np.uint16).reshape(3, height, width)
-        return np.stack([planes[2], planes[0], planes[1]], axis=-1).copy()
-
-    raise ValueError(f"Unsupported rawvideo pixel format: {pix_fmt}")
+    dtype = np.uint8 if bit_depth <= 8 else np.uint16
+    samples = np.frombuffer(result.stdout, dtype=dtype)
+    if pix_fmt.startswith("gbrp"):
+        green, blue, red = samples.reshape(3, height, width)
+        return np.stack((red, green, blue), axis=-1)
+    channels = 1 if channel_count == 1 else 3
+    return samples.reshape(height, width, channels).copy()
 
 
 def _parse_grid_item_payload(data: bytes) -> tuple[int, int, int, int]:
-    # Dispatch by payload length, not version byte.
-    # The spec defines version 0 (8 bytes, uint16 dims) and version 1 (12 bytes, uint32 dims),
-    # but some encoders (e.g. Huawei) emit 12-byte payloads with version byte = 0.
-    # Both layouts share the same rows/cols offsets at [2] and [3]; only the dimension
-    # field width differs. Length-based dispatch handles all known variants correctly.
-    if len(data) == 8:
-        rows = data[2] + 1
-        cols = data[3] + 1
-        width = int.from_bytes(data[4:6], "big")
-        height = int.from_bytes(data[6:8], "big")
-    elif len(data) == 12:
-        rows = data[2] + 1
-        cols = data[3] + 1
-        width = int.from_bytes(data[4:8], "big")
-        height = int.from_bytes(data[8:12], "big")
-    else:
+    """Use payload length because some version-zero grids use 32-bit dimensions."""
+    if len(data) not in (8, 12):
         raise ValueError(f"Unsupported grid item payload length: {len(data)}")
-    return rows, cols, width, height
+    dimensions = ">HH" if len(data) == 8 else ">II"
+    width, height = struct.unpack_from(dimensions, data, 4)
+    return data[2] + 1, data[3] + 1, width, height
 
 
 def _read_isobmff_grid_image(
@@ -935,176 +532,57 @@ def _read_isobmff_item_image(
     return _decode_video_item_to_array(str(item_path), channel_count, bit_depth)
 
 
-def _encode_iso21496_metadata(meta: dict[str, Any]) -> bytes:
-    """Encodes the metadata dict into binary APP2 payload."""
+def _encode_iso21496_metadata(meta: GainmapMetadata) -> bytes:
+    """Encode canonical metadata into a binary APP2 payload."""
 
-    def to_rational(val: float, signed: bool) -> tuple[int, int]:
-        f = Fraction(val).limit_denominator(100000)
-        num, den = f.numerator, f.denominator
-        if signed:
-            num = max(-(2**31), min(2**31 - 1, num))
-            den = max(1, min(2**32 - 1, den))
-        else:
-            num = max(0, min(2**32 - 1, num))
-            den = max(1, min(2**32 - 1, den))
-        return int(num), int(den)
+    def pack_rational(value: float, signed: bool = False) -> bytes:
+        fraction = Fraction(value).limit_denominator(100_000)
+        lower, upper = (-(2**31), 2**31 - 1) if signed else (0, 2**32 - 1)
+        numerator = max(lower, min(upper, fraction.numerator))
+        return struct.pack(">iI" if signed else ">II", numerator, fraction.denominator)
 
-    out = bytearray()
-    out.extend(ISO21496_URN)
-
-    min_ver = meta.get("minimum_version", 0)
-    wri_ver = meta.get("writer_version", 0)
-    use_base = meta.get("use_base_colour_space", False)
-
-    # Channels
-    gm_min = _coerce_channel_values(meta.get("gainmap_min"), "gainmap_min", (0.0,))
-    gm_max = _coerce_channel_values(meta.get("gainmap_max"), "gainmap_max", (1.0,))
-    gm_gam = _coerce_channel_values(meta.get("gainmap_gamma"), "gainmap_gamma", (1.0,))
-    base_off = _coerce_channel_values(
-        meta.get("baseline_offset"), "baseline_offset", (0.0,)
+    fields = [(getattr(meta, name), signed) for name, signed in _CHANNEL_FIELDS]
+    multichannel = meta.is_multichannel or any(
+        len(set(values)) > 1 for values, _ in fields
     )
-    alt_off = _coerce_channel_values(
-        meta.get("alternate_offset"), "alternate_offset", (0.0,)
-    )
-
-    # Derive the channel count from the data: a field with three DISTINCT
-    # values requires 3 encoded channels, even when is_multichannel is unset.
-    # Uniform triples collapse to a single channel so a grayscale gainmap
-    # never gets a multichannel flag from broadcast metadata.
-    is_mc = meta.get("is_multichannel", False) or any(
-        len(values) == 3 and len(set(values)) > 1
-        for values in (gm_min, gm_max, gm_gam, base_off, alt_off)
-    )
-
-    flags = (1 if is_mc else 0) << 7 | (1 if use_base else 0) << 6
-    out.extend(struct.pack(">HHB", min_ver, wri_ver, flags))
-
-    # Headroom
-    n, d = to_rational(meta.get("baseline_hdr_headroom", 0.0), False)
-    out.extend(struct.pack(">II", n, d))
-    n, d = to_rational(meta.get("alternate_hdr_headroom", 0.0), False)
-    out.extend(struct.pack(">II", n, d))
-
-    if is_mc:
-        count = 3
-        gm_min_w = _to_triplet(gm_min)
-        gm_max_w = _to_triplet(gm_max)
-        gm_gam_w = _to_triplet(gm_gam)
-        base_off_w = _to_triplet(base_off)
-        alt_off_w = _to_triplet(alt_off)
-    else:
-        count = 1
-        gm_min_w = (gm_min[0],)
-        gm_max_w = (gm_max[0],)
-        gm_gam_w = (gm_gam[0],)
-        base_off_w = (base_off[0],)
-        alt_off_w = (alt_off[0],)
-
-    for i in range(count):
-        # min (signed)
-        n, d = to_rational(gm_min_w[i], True)
-        out.extend(struct.pack(">iI", n, d))
-        # max (signed)
-        n, d = to_rational(gm_max_w[i], True)
-        out.extend(struct.pack(">iI", n, d))
-        # gamma (unsigned)
-        n, d = to_rational(gm_gam_w[i], False)
-        out.extend(struct.pack(">II", n, d))
-        # base offset (signed)
-        n, d = to_rational(base_off_w[i], True)
-        out.extend(struct.pack(">iI", n, d))
-        # alt offset (signed)
-        n, d = to_rational(alt_off_w[i], True)
-        out.extend(struct.pack(">iI", n, d))
-
+    flags = (0x80 if multichannel else 0) | (0x40 if meta.use_base_colour_space else 0)
+    out = bytearray(ISO21496_URN)
+    out.extend(struct.pack(">HHB", meta.minimum_version, meta.writer_version, flags))
+    out.extend(pack_rational(meta.baseline_hdr_headroom))
+    out.extend(pack_rational(meta.alternate_hdr_headroom))
+    for channel in range(3 if multichannel else 1):
+        for values, signed in fields:
+            value = values[0] if len(values) == 1 else values[channel]
+            out.extend(pack_rational(value, signed))
     return bytes(out)
 
 
-# -----------------------------------------------------------------------------
-# Public API
-# -----------------------------------------------------------------------------
-
-
-def _read_21496_jpeg(filepath: str) -> GainmapImage:
-    """Read ISO 21496-1 Gainmap JPEG file.
-
-    Parses a JPEG file containing an ISO 21496-1 compliant gainmap with
-    Multi-Picture Format (MPF) container structure.
-
-    Args:
-        filepath: Path to the ISO 21496-1 JPEG file.
-
-    Returns:
-        GainmapImage dict containing:
-        - ``baseline`` (np.ndarray): SDR image, uint8, shape (H, W, 3), range [0, 255].
-        - ``gainmap`` (np.ndarray): Gain map, uint8, shape (H, W, 3) or (H, W, 1).
-        - ``metadata`` (GainmapMetadata): Transformation parameters including
-            gamma, min/max values, offsets, and headroom.
-        - ``baseline_icc`` (bytes | None): ICC profile for baseline image.
-        - ``gainmap_icc`` (bytes | None): ICC profile for gainmap.
-
-    Raises:
-        ValueError: If gainmap is not found in MPF container.
-        ValueError: If ISO 21496-1 metadata segment is missing.
-
-    Note:
-        The file must contain a valid MPF structure with the gainmap as
-        the secondary image and ISO 21496-1 metadata in an APP2 segment.
-
-    See Also:
-        - `write_21496`: Write GainmapImage to ISO 21496-1 format.
-        - `gainmap_to_hdr`: Convert GainmapImage to linear HDR.
-    """
-    with open(filepath, "rb") as f:
-        raw_data = f.read()
-
-    # 1. Split streams (Primary vs Gainmap) via MPF
-    primary_data, gainmap_data = _split_mpf_container(raw_data)
-
-    if not gainmap_data:
-        raise ValueError("No gainmap found in container (MPF missing or invalid).")
-
-    # 2. Decode Images
-    # Suppress MPO-related warnings from Pillow when reading JPEG streams
-    with warnings.catch_warnings():
-        warnings.filterwarnings(
-            "ignore",
-            message="Image appears to be a malformed MPO file",
-            category=UserWarning,
-        )
-        base_img = Image.open(io.BytesIO(primary_data)).convert("RGB")
-        gain_img = Image.open(io.BytesIO(gainmap_data)).convert("RGB")
-
-    base_arr = np.array(base_img)
-    gain_arr = np.array(gain_img)
-
-    # 3. Extract Metadata & ICC
-    # Metadata usually lives in the Gainmap stream's APP2, but we check both.
-
+def _read_21496_jpeg(filepath: str) -> GainmapPayload:
+    """Read both MPF streams, preferring ISO metadata from the gainmap."""
+    primary_data, gainmap_data = _split_mpf_container(Path(filepath).read_bytes())
+    base_arr, gain_arr = decode_jpeg_streams(
+        primary_data, gainmap_data, preserve_gray=False
+    )
     base_segments = list(_yield_jpeg_segments(primary_data))
     gain_segments = list(_yield_jpeg_segments(gainmap_data))
 
     base_icc = _extract_icc(base_segments)
     gain_icc = _extract_icc(gain_segments)
 
-    # Search for ISO 21496 metadata (Prioritize Gainmap stream)
     iso_meta = _find_iso21496_metadata([gain_segments, base_segments])
 
     if not iso_meta:
         raise ValueError("ISO 21496-1 metadata segment not found.")
 
-    return GainmapImage(
-        baseline=base_arr,
-        gainmap=gain_arr,
+    return GainmapPayload(
+        baseline=EncodedImage(data=base_arr, bit_depth=8, icc_profile=base_icc),
+        gainmap=GainmapPlane(data=gain_arr, bit_depth=8),
         metadata=iso_meta,
-        baseline_icc=base_icc,
         gainmap_icc=gain_icc,
-        baseline_bit_depth=8,
-        gainmap_bit_depth=8,
     )
 
 
-def _read_21496_isobmff(filepath: str) -> GainmapImage:
+def _read_21496_isobmff(filepath: str) -> GainmapPayload:
     """Read ISO 21496-1 Gainmap HEIF/AVIF file."""
     _check_mp4box_installed()
     _check_ffmpeg_installed()
@@ -1128,23 +606,17 @@ def _read_21496_isobmff(filepath: str) -> GainmapImage:
                     structure, gainmap_id, "gainmap"
                 )
 
+                primary = None
                 if baseline_id == structure["primary_id"]:
                     try:
-                        (
-                            baseline,
-                            baseline_icc,
-                            baseline_bit_depth,
-                        ) = _read_isobmff_primary_image(filepath, baseline_bit_depth)
+                        primary = _read_isobmff_primary_image(
+                            filepath, baseline_bit_depth
+                        )
                     except Exception:
-                        # pillow_heif may lack the codec (e.g. AV1); fall back
-                        # to the ffmpeg item decode path.
-                        baseline_bit_depth = _require_isobmff_item_bit_depth(
-                            structure, baseline_id, "baseline"
-                        )
-                        baseline = _read_isobmff_item_image(
-                            filepath, baseline_id, structure, temp_dir
-                        )
-                        baseline_icc = None
+                        # Fall back to ffmpeg when pillow_heif lacks the codec.
+                        primary = None
+                if primary is not None:
+                    baseline, baseline_icc, baseline_bit_depth = primary
                 else:
                     baseline_bit_depth = _require_isobmff_item_bit_depth(
                         structure, baseline_id, "baseline"
@@ -1154,26 +626,29 @@ def _read_21496_isobmff(filepath: str) -> GainmapImage:
                     )
                     baseline_icc = None
 
+                gainmap_icc = None
                 try:
-                    gainmap = _try_read_isobmff_aux_image(
+                    aux_image = _try_read_isobmff_aux_image(
                         filepath, gainmap_id, gainmap_bit_depth
                     )
                 except Exception:
-                    # Same pillow_heif codec limitation as the baseline path.
-                    gainmap = None
-                if gainmap is None:
+                    aux_image = None
+                if aux_image is None:
                     gainmap = _read_isobmff_item_image(
                         filepath, gainmap_id, structure, temp_dir
                     )
+                else:
+                    gainmap, gainmap_icc = aux_image
 
-                return GainmapImage(
-                    baseline=baseline,
-                    gainmap=gainmap,
+                return GainmapPayload(
+                    baseline=EncodedImage(
+                        data=baseline,
+                        bit_depth=baseline_bit_depth,
+                        icc_profile=baseline_icc,
+                    ),
+                    gainmap=GainmapPlane(data=gainmap, bit_depth=gainmap_bit_depth),
                     metadata=metadata,
-                    baseline_icc=baseline_icc,
-                    gainmap_icc=None,
-                    baseline_bit_depth=baseline_bit_depth,
-                    gainmap_bit_depth=gainmap_bit_depth,
+                    gainmap_icc=gainmap_icc,
                 )
             except (RuntimeError, ValueError, struct.error) as e:
                 last_error = e
@@ -1203,85 +678,30 @@ def _detect_21496_container(filepath: str) -> str:
     raise ValueError(f"Unsupported ISO 21496-1 container format: {filepath}")
 
 
-def read_21496(filepath: str) -> GainmapImage:
-    """Read an ISO 21496-1 Gainmap image.
-
-    Routes JPEG files to the MPF parser and HEIF/AVIF files to the ISOBMFF
-    parser.
-    """
+def read_21496(filepath: str) -> GainmapPayload:
+    """Read ISO 21496-1 JPEG or HEIF/AVIF. The latter requires MP4Box, ffmpeg and ffprobe."""
     container = _detect_21496_container(filepath)
     if container == "jpeg":
         return _read_21496_jpeg(filepath)
-    if container == "isobmff":
-        return _read_21496_isobmff(filepath)
-
-    raise ValueError(f"Unsupported ISO 21496-1 container format: {filepath}")
+    return _read_21496_isobmff(filepath)
 
 
 def write_21496(
-    data: GainmapImage,
+    data: GainmapPayload,
     filepath: str,
     baseline_quality: int = 100,
     gainmap_quality: int = 100,
 ) -> None:
-    """Write ISO 21496-1 Gainmap JPEG file.
-
-    Creates a JPEG file with ISO 21496-1 compliant gainmap structure using
-    Multi-Picture Format (MPF) container.
-
-    Args:
-        data: GainmapImage dict containing:
-            - ``baseline``: SDR image, uint8, shape (H, W, 3).
-            - ``gainmap``: Gain map, uint8, shape (H, W, 3) or (H, W, 1).
-            - ``metadata``: GainmapMetadata with transformation parameters.
-            - ``baseline_icc``: Optional ICC profile for baseline.
-            - ``gainmap_icc``: Optional ICC profile for gainmap.
-        filepath: Output path for the JPEG file.
-        baseline_quality: JPEG quality for baseline image (1-100, default 100).
-        gainmap_quality: JPEG quality for gainmap image (1-100, default 100).
-
-    Raises:
-        RuntimeError: If file writing fails.
-
-    Note:
-        The output file structure places the baseline image first with an
-        MPF index, followed by the gainmap with ISO 21496-1 metadata.
-        JPEG quality is set to 100 with 4:4:4 chroma subsampling.
-
-    See Also:
-        - `read_21496`: Read ISO 21496-1 Gainmap JPEG.
-        - `hdr_to_gainmap`: Convert HDR image to GainmapImage.
-    """
+    """Write an MPF JPEG with ISO 21496-1 APP2 metadata and separate JPEG qualities (1-100)."""
     try:
-        # Gainmap stream: minimal MPF, ISO 21496-1 metadata, then ICC chunks.
-        # Integer inputs deeper than 8 bits (e.g. from the ISOBMFF/screenshot
-        # readers) are rescaled to uint8 using the recorded bit depth.
-        gainmap_stream = insert_segments(
-            encode_jpeg(
-                normalize_to_uint8(data["gainmap"], data.get("gainmap_bit_depth")),
-                gainmap_quality,
-            ),
-            [
-                build_segment(APP2, build_mpf_minimal_payload(2)),
-                build_segment(APP2, _encode_iso21496_metadata(data["metadata"])),
-                *build_icc_segments(data.get("gainmap_icc")),
-            ],
+        gainmap_stream = encode_gainmap_stream(
+            data,
+            gainmap_quality,
+            build_segment(APP2, _encode_iso21496_metadata(data.metadata)),
         )
-
-        # Primary stream: URN stub, MPF index pointing at the gainmap, ICC.
-        urn_stub = build_segment(APP2, ISO21496_URN + b"\x00\x00\x00\x00")
-        file_bytes = assemble_mpf_file(
-            primary_jpeg=encode_jpeg(
-                normalize_to_uint8(data["baseline"], data.get("baseline_bit_depth")),
-                baseline_quality,
-            ),
-            gainmap_stream=gainmap_stream,
-            segments_before_mpf=[urn_stub],
-            segments_after_mpf=build_icc_segments(data.get("baseline_icc")),
+        urn_stub = build_segment(APP2, ISO21496_URN + bytes(4))
+        Path(filepath).write_bytes(
+            encode_mpf_container(data, baseline_quality, gainmap_stream, urn_stub)
         )
-
-        with open(filepath, "wb") as f:
-            f.write(file_bytes)
-
     except Exception as e:
         raise RuntimeError(f"Failed to write ISO 21496-1 file: {filepath}") from e

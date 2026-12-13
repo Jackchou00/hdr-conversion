@@ -8,7 +8,8 @@ from dataclasses import dataclass
 import colour
 import numpy as np
 
-from hdrconv.core import Primaries, Transfer, Usage
+from hdrconv.core import Primaries, Transfer
+from hdrconv.icc._profile import iter_tags
 from hdrconv.icc.colorconvert import read_icc_primaries_matrix
 from hdrconv.icc.transfer import linearize_array_with_icc
 
@@ -48,17 +49,12 @@ class ICCInference:
 
 
 def _tag_payload(icc: bytes, signature: str) -> bytes | None:
-    if len(icc) < 132:
+    try:
+        for name, offset, size in iter_tags(icc):
+            if name == signature:
+                return icc[offset : offset + size]
+    except struct.error:
         return None
-    count = struct.unpack_from(">I", icc, 128)[0]
-    for i in range(count):
-        offset = 132 + i * 12
-        if offset + 12 > len(icc):
-            break
-        if icc[offset : offset + 4].decode("ascii", errors="replace") != signature:
-            continue
-        data_offset, size = struct.unpack_from(">II", icc, offset + 4)
-        return icc[data_offset : data_offset + size]
     return None
 
 
@@ -97,21 +93,15 @@ def infer_primaries(icc: bytes) -> tuple[Primaries | None, str, float | None]:
     chad = _read_chad(icc)
     if chad is None:
         return None, "unknown", None
-    candidates = [("chad", np.linalg.inv(chad) @ pcs)]
-
-    best: tuple[float, Primaries, str] | None = None
-    for source, matrix in candidates:
-        observed = _xy_from_columns(matrix)
-        for primaries, target in _PRIMARY_TARGETS.items():
-            error = float(np.abs(observed - target).max())
-            if best is None or error < best[0]:
-                best = (error, primaries, source)
-
-    if best is None:
-        return None, "unknown", None
-    error, primaries, source = best
+    observed = _xy_from_columns(np.linalg.inv(chad) @ pcs)
+    errors = {
+        primaries: float(np.abs(observed - target).max())
+        for primaries, target in _PRIMARY_TARGETS.items()
+    }
+    primaries = min(errors, key=errors.__getitem__)
+    error = errors[primaries]
     if error <= _PRIMARY_THRESHOLD:
-        return primaries, source, error
+        return primaries, "chad", error
     return None, "unknown", error
 
 
@@ -146,12 +136,16 @@ def infer_transfer(icc: bytes) -> tuple[Transfer | None, str, float | None]:
     return None, "unknown", error
 
 
-def infer_from_icc(icc: bytes, *, usage: Usage = Usage.SDR) -> ICCInference:
-    primaries, primaries_source, primaries_error = infer_primaries(icc)
-    if usage is Usage.GAINMAP:
-        transfer, transfer_source, transfer_error = Transfer.LINEAR, "usage", None
-    else:
+def infer_from_icc(icc: bytes) -> ICCInference:
+    """Infer primaries and transfer independently, tolerating malformed ICC tags."""
+    try:
+        primaries, primaries_source, primaries_error = infer_primaries(icc)
+    except Exception:  # noqa: BLE001 - malformed ICC must not break reads
+        primaries, primaries_source, primaries_error = None, "error", None
+    try:
         transfer, transfer_source, transfer_error = infer_transfer(icc)
+    except Exception:  # noqa: BLE001 - malformed ICC must not break reads
+        transfer, transfer_source, transfer_error = None, "error", None
     return ICCInference(
         primaries=primaries,
         transfer=transfer,

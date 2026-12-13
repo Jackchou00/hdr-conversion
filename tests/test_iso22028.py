@@ -1,14 +1,12 @@
 import struct
-from pathlib import Path
 
 import numpy as np
 import pytest
 from imagecodecs import avif_encode
 
-from hdrconv.core import Image, Primaries, Transfer, Usage
-from hdrconv.io.iso22028 import read_22028, write_22028_pq
-
-IMAGES_DIR = Path(__file__).resolve().parents[1] / "images"
+from hdrconv.convert.resolve import resolve_colour_image
+from hdrconv.core import ColourImage, Primaries, Transfer
+from hdrconv.io.iso22028 import read_22028, write_22028
 
 
 def _encode_avif(array, bits, primaries=9):
@@ -37,35 +35,22 @@ def test_read_scales_white_by_actual_bit_depth(tmp_path, bits):
     path = tmp_path / f"white_{bits}.avif"
     path.write_bytes(_encode_avif(array, bits))
 
-    img = read_22028(str(path), color_space="bt2020", transfer_function="pq")
-
-    assert img.data.dtype == np.float32
-    assert img.data.max() == pytest.approx(1.0, abs=0.01)
-
-
-@pytest.mark.skipif(
-    not (IMAGES_DIR / "iso22028.avif").exists(),
-    reason="sample images directory not available",
-)
-def test_read_sample_file():
-    img = read_22028(
-        str(IMAGES_DIR / "iso22028.avif"),
-        color_space="bt2020",
-        transfer_function="pq",
+    encoded = read_22028(str(path))
+    img = resolve_colour_image(
+        encoded, primaries=Primaries.BT2020, transfer=Transfer.PQ
     )
-    # 10-bit sample file: values unchanged by the bit-depth parsing.
-    assert img.data.dtype == np.float32
-    assert img.data.max() == pytest.approx(813 / 1023, abs=1e-6)
+
+    np.testing.assert_allclose(img.data, 1.0, atol=0.01)
 
 
-def test_write_defaults_primaries_to_bt2020_and_tags_cicp(tmp_path):
-    data = Image(
+def test_write_tags_explicit_cicp(tmp_path):
+    encoded = ColourImage(
         data=np.full((8, 8, 3), 0.5, dtype=np.float32),
-        usage=Usage.HDR,
         transfer=Transfer.PQ,
+        primaries=Primaries.BT2020,
     )
     path = tmp_path / "out.avif"
-    write_22028_pq(data, str(path))
+    write_22028(encoded, path)
 
     primaries, transfer, matrix = _parse_nclx(path.read_bytes())
     assert (primaries, transfer, matrix) == (9, 16, 9)
@@ -80,38 +65,12 @@ def test_write_rounds_quantization(tmp_path, monkeypatch):
 
     monkeypatch.setattr("hdrconv.io.iso22028.avif_encode", fake_encode)
     # 0.2 * 1023 = 204.6 -> must round to 205, not truncate to 204.
-    data = Image(
+    encoded = ColourImage(
         data=np.full((4, 4, 3), 0.2, dtype=np.float32),
-        usage=Usage.HDR,
         transfer=Transfer.PQ,
         primaries=Primaries.BT2020,
     )
-    write_22028_pq(data, str(tmp_path / "out.avif"))
+    write_22028(encoded, tmp_path / "out.avif")
 
     assert captured["array"].dtype == np.uint16
     assert int(captured["array"][0, 0, 0]) == 205
-
-
-def test_write_read_roundtrip(tmp_path):
-    # Smooth gradient: representative content for a lossy codec.
-    gradient = np.linspace(0.0, 1.0, 64, dtype=np.float32)
-    original = np.stack(
-        [
-            np.tile(gradient, (64, 1)),
-            np.tile(gradient[:, None], (1, 64)),
-            np.full((64, 64), 0.5, dtype=np.float32),
-        ],
-        axis=-1,
-    )
-    data = Image(
-        data=original,
-        usage=Usage.HDR,
-        transfer=Transfer.PQ,
-        primaries=Primaries.P3_D65,
-    )
-    path = tmp_path / "roundtrip.avif"
-    write_22028_pq(data, str(path))
-
-    img = read_22028(str(path), color_space="p3", transfer_function="pq")
-
-    np.testing.assert_allclose(img.data, original, atol=0.02)

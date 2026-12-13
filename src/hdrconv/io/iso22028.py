@@ -1,53 +1,38 @@
-"""ISO 22028-5 pure HDR image I/O operations.
-
-ISO 22028-5 specifies encoding of HDR images using BT.2100 transfer
-characteristics (PQ or HLG). The encoded samples can be carried by several
-containers, not only AVIF; the reader dispatches by file suffix.
-
-Public APIs:
-    - `read_22028`: Read a pure HDR image (AVIF/PNG/TIFF) to Image
-    - `write_22028_pq`: Write Image to PQ AVIF
-"""
+"""Read and write PQ-encoded ISO 22028 images."""
 
 import inspect
 import struct
+import zlib
 from pathlib import Path
 
 import numpy as np
-from imagecodecs import avif_decode, avif_encode, imread
+from imagecodecs import avif_decode, avif_encode, imread, png_encode, tiff_encode
+from PIL import Image
 
 from hdrconv.core import (
-    Image,
+    ColourImage,
+    EncodedImage,
     Primaries,
     Transfer,
-    Usage,
+    float32_to_uint8,
     float32_to_uint16,
-    uint8_to_float32,
-    uint16_to_float32,
 )
+from hdrconv.icc._builtin import builtin_icc
 
-_PRIMARIES_FROM_COLOUR_SPACE = {
-    "bt709": Primaries.SRGB_709,
-    "p3": Primaries.P3_D65,
-    "bt2020": Primaries.BT2020,
-}
-_TRANSFER_FROM_STRING = {
-    "linear": Transfer.LINEAR,
-    "pq": Transfer.PQ,
-    "hlg": Transfer.HLG,
-    "srgb": Transfer.SRGB,
-}
 _PRIMARIES_TO_CODE = {
     Primaries.SRGB_709: 1,
     Primaries.P3_D65: 12,
     Primaries.BT2020: 9,
 }
-_TRANSFER_TO_CODE = {
-    Transfer.SRGB: 1,
-    Transfer.LINEAR: 8,
-    Transfer.PQ: 16,
-    Transfer.HLG: 18,
+_PRIMARIES_TO_MATRIX = {
+    Primaries.SRGB_709: 1,
+    Primaries.P3_D65: 1,
+    Primaries.BT2020: 9,
 }
+_PQ_TRANSFER_CODE = 16
+_PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+_PNG_MATRIX_IDENTITY = 0
+_PNG_FULL_RANGE = 1
 
 try:
     _AVIF_ENCODE_SUPPORTS_MATRIX = "matrix" in inspect.signature(avif_encode).parameters
@@ -106,123 +91,191 @@ def _parse_avif_bit_depth(avif_bytes: bytes) -> int | None:
     return None
 
 
-def _normalize_samples(image_array: np.ndarray, bit_depth: int) -> np.ndarray:
-    if image_array.dtype == np.uint8:
-        return uint8_to_float32(image_array)
-    if image_array.dtype == np.uint16:
-        return uint16_to_float32(image_array, bit_depth)
-    raise TypeError(f"Unexpected sample dtype: {image_array.dtype}.")
+def _parse_avif_icc_profile(avif_bytes: bytes) -> bytes | None:
+    """Return an embedded ICC profile from an AVIF colr property, if present."""
+    ipco = _find_ipco(avif_bytes)
+    if ipco is None:
+        return None
+    for box_type, start, end in _iter_boxes(avif_bytes, ipco[0], ipco[1]):
+        if box_type != b"colr" or end - start < 4:
+            continue
+        colour_type = avif_bytes[start : start + 4]
+        if colour_type in (b"prof", b"rICC") and end - start > 4:
+            return avif_bytes[start + 4 : end]
+    return None
 
 
-def _read_avif(path: Path) -> np.ndarray:
+def _read_avif(path: Path) -> tuple[np.ndarray, int, bytes | None]:
     avif_bytes = path.read_bytes()
     image_array = avif_decode(avif_bytes, numthreads=-1)
+    icc_profile = _parse_avif_icc_profile(avif_bytes)
     if image_array.dtype == np.uint8:
-        return _normalize_samples(image_array, 8)
+        return image_array, 8, icc_profile
     if image_array.dtype != np.uint16:
         raise TypeError(f"Unexpected AVIF sample dtype: {image_array.dtype}.")
     bit_depth = _parse_avif_bit_depth(avif_bytes)
     if bit_depth not in (10, 12):
         # Fall back to the most common HDR AVIF depth.
         bit_depth = 10
-    return _normalize_samples(image_array, bit_depth)
+    return image_array, bit_depth, icc_profile
 
 
-def _read_generic(path: Path) -> np.ndarray:
-    # imagecodecs.imread exposes the decoded dtype but not the coded bit depth.
-    # PNG/TIFF HDR samples are overwhelmingly 16-bit; uint8 inputs are 8-bit.
+def _read_generic(path: Path) -> tuple[np.ndarray, int]:
     image_array = imread(str(path))
-    return _normalize_samples(image_array, 16)
+    if image_array.dtype == np.uint8:
+        return image_array, 8
+    if image_array.dtype == np.uint16:
+        return image_array, 16
+    raise TypeError(f"Unexpected sample dtype: {image_array.dtype}.")
 
 
-def read_22028(
-    filepath: str | Path, *, color_space: str, transfer_function: str
-) -> Image:
-    """Read a pure HDR image carried by an ISO 22028-compatible container.
+def _read_icc_profile(path: Path) -> bytes | None:
+    try:
+        with Image.open(path) as image:
+            icc_profile = image.info.get("icc_profile")
+            if icc_profile is None and path.suffix.lower() in {".tif", ".tiff"}:
+                icc_profile = image.tag_v2.get(34675)
+    except (OSError, ValueError):
+        return None
+    return bytes(icc_profile) if icc_profile else None
 
-    Args:
-        filepath: Input file. Supported suffixes are ``.avif``, ``.png``,
-            ``.tif`` and ``.tiff``.
-        color_space: Required color primaries of the encoded samples
-            ('bt709', 'p3', or 'bt2020').
-        transfer_function: Required transfer function of the encoded samples
-            ('linear', 'pq', 'hlg', or 'srgb').
 
-    Returns:
-        Image: HDR image with float32 samples in ``[0, 1]`` and the
-        caller-supplied color metadata.
+def read_22028(filepath: str | Path) -> EncodedImage:
+    """Read AVIF, PNG or TIFF samples, preserving an embedded ICC profile.
 
-    Note:
-        Color space and transfer function are intentionally caller-supplied:
-        they are not reliably inferable from every container. AVIF bit depth
-        is parsed from ``av1C`` (10/12-bit); PNG/TIFF bit depth is inferred
-        from the decoded dtype (uint8 -> 8-bit, uint16 -> 16-bit).
+    AVIF depth comes from av1C; PNG and TIFF use the decoded integer width.
     """
-    if color_space not in {"bt709", "p3", "bt2020"}:
-        raise ValueError(f"Unsupported color_space: {color_space!r}.")
-    if transfer_function not in {"linear", "pq", "hlg", "srgb"}:
-        raise ValueError(f"Unsupported transfer_function: {transfer_function!r}.")
-
     path = Path(filepath)
     suffix = path.suffix.lower()
     if suffix == ".avif":
-        image_array = _read_avif(path)
+        image_array, bit_depth, icc_profile = _read_avif(path)
     elif suffix in {".png", ".tif", ".tiff"}:
-        image_array = _read_generic(path)
+        image_array, bit_depth = _read_generic(path)
+        icc_profile = _read_icc_profile(path)
     else:
         raise ValueError(
             f"Unsupported ISO 22028 container suffix: {suffix!r}. "
             "Expected .avif, .png, .tif, or .tiff."
         )
 
-    return Image(
+    return EncodedImage(
         data=image_array,
-        usage=Usage.HDR,
-        transfer=_TRANSFER_FROM_STRING[transfer_function],
-        primaries=_PRIMARIES_FROM_COLOUR_SPACE[color_space],
-        icc_profile=None,
+        bit_depth=bit_depth,
+        icc_profile=icc_profile,
     )
 
 
-def write_22028_pq(data: Image, filepath: str) -> None:
-    """Write ISO 22028-5 PQ AVIF file.
+def _png_chunk(chunk_type: bytes, data: bytes) -> bytes:
+    chunk_data = chunk_type + data
+    return (
+        struct.pack(">I", len(data))
+        + chunk_data
+        + struct.pack(">I", zlib.crc32(chunk_data) & 0xFFFFFFFF)
+    )
 
-    Encodes an HDR image to AVIF format with Perceptual Quantizer (PQ)
-    transfer function as specified in ISO 22028-5 and SMPTE ST 2084.
 
-    Args:
-        data: PQ-encoded HDR Image. Primaries default to BT.2020 when unknown.
-        filepath: Output path for the AVIF file.
+def _embed_png_colour_metadata(
+    png_bytes: bytes, primaries: Primaries, icc_profile: bytes
+) -> bytes:
+    """Insert cICP and iCCP colour metadata after the PNG IHDR chunk."""
+    if not png_bytes.startswith(_PNG_SIGNATURE) or len(png_bytes) < 33:
+        raise ValueError("PNG encoder returned an invalid image")
+    ihdr_size = struct.unpack_from(">I", png_bytes, 8)[0]
+    if png_bytes[12:16] != b"IHDR" or ihdr_size != 13:
+        raise ValueError("PNG encoder returned an invalid IHDR chunk")
 
-    Note:
-        Output is encoded at 10-bit depth with quality level 90.
-        Color primaries and transfer characteristics are embedded in AVIF metadata.
+    ihdr_end = 8 + 12 + ihdr_size
+    cicp_data = bytes(
+        (
+            _PRIMARIES_TO_CODE[primaries],
+            _PQ_TRANSFER_CODE,
+            _PNG_MATRIX_IDENTITY,
+            _PNG_FULL_RANGE,
+        )
+    )
+    profile_data = b"hdrconv\x00\x00" + zlib.compress(icc_profile)
+    colour_chunks = _png_chunk(b"cICP", cicp_data) + _png_chunk(b"iCCP", profile_data)
+    return png_bytes[:ihdr_end] + colour_chunks + png_bytes[ihdr_end:]
 
-    See Also:
-        - `read_22028`: Read a pure HDR image from AVIF/PNG/TIFF.
-        - `Image.to_transfer`: Encode linear HDR to PQ before writing.
+
+def _quantize_pq_samples(data: ColourImage, bit_depth: int) -> np.ndarray:
+    if bit_depth == 8:
+        return float32_to_uint8(np.asarray(data.data, dtype=np.float32))
+    return float32_to_uint16(
+        np.asarray(data.data, dtype=np.float32), bitdepth=bit_depth
+    )
+
+
+def write_22028(
+    data: ColourImage,
+    filepath: str | Path,
+    *,
+    bit_depth: int | None = None,
+) -> None:
+    """Write PQ-encoded RGB samples to AVIF, PNG or TIFF with colour metadata.
+
+    AVIF defaults to 10-bit output. PNG and TIFF default to 16-bit output and
+    embed an ICC profile; PNG also writes a cICP chunk. Other transfer functions
+    are not currently supported.
     """
-    primaries_code = _PRIMARIES_TO_CODE.get(data.primaries, 9)
-    transfer_code = _TRANSFER_TO_CODE.get(data.transfer, 16)
+    if not isinstance(data, ColourImage):
+        raise TypeError("data must be a ColourImage")
+    if data.transfer is not Transfer.PQ:
+        raise ValueError(
+            f"write_22028 currently supports only PQ transfer, got {data.transfer!r}"
+        )
+    if data.primaries is None:
+        raise ValueError("write_22028 requires known colour primaries")
+    if data.data.ndim != 3 or data.data.shape[2] != 3:
+        raise ValueError("write_22028 requires an RGB image with shape (H, W, 3)")
 
-    # Writer always emits 10-bit PQ samples.
-    pq_f32 = np.clip(np.asarray(data.data, dtype=np.float32), 0.0, 1.0)
-    np_array = float32_to_uint16(pq_f32, bitdepth=10)
+    path = Path(filepath)
+    suffix = path.suffix.lower()
+    if suffix not in {".avif", ".png", ".tif", ".tiff"}:
+        raise ValueError(
+            f"Unsupported ISO 22028 output suffix: {suffix!r}. "
+            "Expected .avif, .png, .tif, or .tiff."
+        )
 
-    encode_kwargs = dict(
-        level=90,
-        speed=8,
-        bitspersample=10,
-        primaries=primaries_code,
-        transfer=transfer_code,
-        numthreads=-1,
-    )
-    if _AVIF_ENCODE_SUPPORTS_MATRIX:
-        # BT.2020 non-constant luminance (CICP matrix 9), per ISO 22028-5.
-        encode_kwargs["matrix"] = 9
+    if bit_depth is None:
+        bit_depth = 10 if suffix == ".avif" else 16
+    elif not isinstance(bit_depth, (int, np.integer)):
+        raise TypeError("bit_depth must be an integer or None")
+    bit_depth = int(bit_depth)
+    supported_depths = {8, 10, 12} if suffix == ".avif" else {8, 16}
+    if bit_depth not in supported_depths:
+        supported = ", ".join(str(depth) for depth in sorted(supported_depths))
+        raise ValueError(
+            f"Unsupported {suffix} bit depth {bit_depth}; expected one of {supported}"
+        )
 
-    avif_bytes: bytes = avif_encode(np_array, **encode_kwargs)
+    quantized = _quantize_pq_samples(data, bit_depth)
 
-    # Write the AVIF bytes to the output file
-    with open(filepath, "wb") as f:
-        f.write(avif_bytes)
+    if suffix == ".avif":
+        encode_kwargs = dict(
+            level=90,
+            speed=8,
+            bitspersample=bit_depth,
+            primaries=_PRIMARIES_TO_CODE[data.primaries],
+            transfer=_PQ_TRANSFER_CODE,
+            numthreads=-1,
+        )
+        if _AVIF_ENCODE_SUPPORTS_MATRIX:
+            encode_kwargs["matrix"] = _PRIMARIES_TO_MATRIX[data.primaries]
+        path.write_bytes(avif_encode(quantized, **encode_kwargs))
+    elif suffix == ".png":
+        icc_profile = builtin_icc(data.primaries, Transfer.PQ)
+        png_bytes = png_encode(quantized)
+        path.write_bytes(
+            _embed_png_colour_metadata(png_bytes, data.primaries, icc_profile)
+        )
+    else:
+        icc_profile = builtin_icc(data.primaries, Transfer.PQ)
+        path.write_bytes(
+            tiff_encode(
+                quantized,
+                photometric="rgb",
+                bitspersample=bit_depth,
+                iccprofile=icc_profile,
+            )
+        )

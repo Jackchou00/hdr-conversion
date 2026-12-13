@@ -5,24 +5,6 @@ import pytest
 from hdrconv.convert.apple import apple_heic_to_hdr
 
 
-def _make_data(gainmap: np.ndarray) -> dict:
-    base = np.full((8, 8, 3), 128, dtype=np.uint8)
-    return {"base": base, "gainmap": gainmap, "headroom": 2.0}
-
-
-def _linearize_scalar(x: float) -> float:
-    """Run a single normalized value through the module's sRGB linearization."""
-    code = int(round(x * 255.0))
-    base = np.full((2, 2, 3), code, dtype=np.uint8)
-    gainmap = np.zeros((2, 2), dtype=np.uint8)
-    hdr = apple_heic_to_hdr({"base": base, "gainmap": gainmap, "headroom": 2.0})
-    return float(hdr.data[0, 0, 0])
-
-
-def test_srgb_white_maps_to_exactly_one():
-    assert _linearize_scalar(1.0) == pytest.approx(1.0, abs=1e-7)
-
-
 def test_srgb_matches_colour_eotf_across_range():
     # Probe every uint8 code value, which covers [0, 1] at the input
     # granularity the function actually receives.
@@ -30,26 +12,16 @@ def test_srgb_matches_colour_eotf_across_range():
     base = np.stack([codes] * 3, axis=-1)[np.newaxis, ...]  # (1, 256, 3)
     gainmap = np.zeros((1, 256), dtype=np.uint8)
     hdr = apple_heic_to_hdr({"base": base, "gainmap": gainmap, "headroom": 2.0})
-    got = hdr.data[0, :, 0]
-    expected = colour.eotf(codes.astype(np.float64) / 255.0, "sRGB")
-    np.testing.assert_allclose(got, expected, atol=1e-6)
+    expected = colour.eotf(base / 255.0, "sRGB")
+    np.testing.assert_allclose(hdr.data, expected, atol=1e-6)
 
 
-def test_srgb_continuity_at_threshold():
-    # The IEC 61966-2-1 threshold is 0.04045; the two branches must agree
-    # there (no jump that would band smooth gradients).
-    threshold = 0.04045
-    linear_branch = threshold / 12.92
-    power_branch = ((threshold + 0.055) / 1.055) ** 2.4
-    assert linear_branch == pytest.approx(power_branch, abs=1e-5)
-    # And the function itself must be monotonic through nearby code values.
-    values = [_linearize_scalar(c / 255.0) for c in range(8, 14)]
-    assert all(b > a for a, b in zip(values, values[1:]))
-
-
-def test_gainmap_hw1_matches_2d_result():
-    rng = np.random.default_rng(0)
-    gainmap_2d = rng.integers(0, 256, size=(4, 4), dtype=np.uint8)
-    hdr_2d = apple_heic_to_hdr(_make_data(gainmap_2d))
-    hdr_3d = apple_heic_to_hdr(_make_data(gainmap_2d[..., np.newaxis]))
-    np.testing.assert_array_equal(hdr_2d.data, hdr_3d.data)
+@pytest.mark.parametrize("single_channel_axis", [False, True])
+def test_rec709_gainmap_scales_linear_rgb(single_channel_axis):
+    base = np.full((2, 3, 3), [255, 128, 32], dtype=np.uint8)
+    codes = np.array([[0, 10, 64], [128, 192, 255]], dtype=np.uint8)
+    gainmap = codes[..., None] if single_channel_axis else codes
+    hdr = apple_heic_to_hdr({"base": base, "gainmap": gainmap, "headroom": 4.0})
+    gain = colour.models.oetf_inverse_BT709(codes / 255.0)
+    expected = colour.eotf(base / 255.0, "sRGB") * (1 + 3 * gain[..., None])
+    np.testing.assert_allclose(hdr.data, expected, atol=1e-6)

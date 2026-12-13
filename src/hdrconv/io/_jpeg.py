@@ -1,23 +1,17 @@
-"""Private JPEG segment and MPF container assembly helpers.
-
-Shared by the ISO 21496-1 and UltraHDR writers. Provides baseline JPEG
-encoding plus construction of APPn marker segments — including chunked
-ICC profile embedding (ICC.1 Annex B) and the MPF (CIPA DC-007) index
-needed to store a gainmap as a secondary image.
-
-All multi-byte values are big-endian, matching JPEG and the "MM" TIFF
-byte order used in the MPF payloads.
-"""
+"""JPEG segments, ICC chunks and MPF containers shared by ISO 21496-1 and UltraHDR."""
 
 from __future__ import annotations
 
+import io
 import struct
-from collections.abc import Sequence
+import warnings
+from collections.abc import Iterator, Sequence
 
 import numpy as np
 from imagecodecs import jpeg_encode
+from PIL import Image
 
-from hdrconv.core import float32_to_uint8, uint16_to_float32
+from hdrconv.core import GainmapPayload, float32_to_uint8, samples_to_float32
 
 SOI = b"\xff\xd8"
 APP1 = 0xFFE1
@@ -29,29 +23,131 @@ _MAX_SEGMENT_PAYLOAD = 65535 - 2
 # Each ICC chunk carries the label plus 1-byte sequence/total counters.
 _MAX_ICC_CHUNK = _MAX_SEGMENT_PAYLOAD - len(ICC_PROFILE_LABEL) - 2
 
-_MPF_SIG = b"MPF\x00"
+MPF_LABEL = b"MPF\x00"
 # Big-endian TIFF header: byte order, magic 42, offset to first IFD.
 _MPF_TIFF_HEADER = b"MM\x00\x2a" + struct.pack(">I", 8)
 
 
-def normalize_to_uint8(img_arr: np.ndarray, bit_depth: int | None = None) -> np.ndarray:
-    """Rescale an image array to uint8 for JPEG encoding.
+def _header_segments(data: bytes) -> Iterator[tuple[int, int, bytes]]:
+    """Yield marker, absolute payload offset and bytes up to the first scan."""
+    if not data.startswith(SOI):
+        return
+    pos = len(SOI)
+    while pos < len(data):
+        pos = data.find(b"\xff", pos)
+        if pos < 0:
+            return
+        while pos < len(data) and data[pos] == 0xFF:
+            pos += 1
+        if pos == len(data):
+            return
+        marker = 0xFF00 | data[pos]
+        pos += 1
+        if marker == 0xFFDA:
+            yield marker, pos, b""
+            return
+        if marker == 0xFFD9:
+            return
+        if 0xFFD0 <= marker <= 0xFFD7 or marker == 0xFF01:
+            continue
+        if pos + 2 > len(data):
+            return
+        length = struct.unpack_from(">H", data, pos)[0]
+        if length < 2 or pos + length > len(data):
+            return
+        yield marker, pos + 2, data[pos + 2 : pos + length]
+        pos += length
 
-    Floats are treated as [0, 1]. uint16 samples are rescaled from
-    `bit_depth` (the dtype's full 16-bit range when omitted). uint8 passes
-    through unchanged. Quantization is delegated to the strict converters in
-    `hdrconv.core`.
-    """
+
+def _yield_jpeg_segments(data: bytes) -> Iterator[tuple[int, bytes]]:
+    for marker, _, payload in _header_segments(data):
+        yield marker, payload
+
+
+def _extract_icc(segments: Sequence[tuple[int, bytes]]) -> bytes | None:
+    """Reassemble ICC chunks in sequence order, ignoring incomplete profiles."""
+    chunks = {}
+    expected_total = None
+    for marker, payload in segments:
+        if (
+            marker != APP2
+            or not payload.startswith(ICC_PROFILE_LABEL)
+            or len(payload) < 14
+        ):
+            continue
+        sequence, total = payload[12:14]
+        if expected_total is None:
+            expected_total = total
+        if total == expected_total:
+            chunks[sequence] = payload[14:]
+    if not chunks:
+        return None
+    if expected_total and len(chunks) != expected_total:
+        warnings.warn(
+            f"Incomplete ICC profile: expected {expected_total} chunks, "
+            f"got {len(chunks)}; ignoring profile."
+        )
+        return None
+    return b"".join(chunks[index] for index in sorted(chunks))
+
+
+def _second_image_offset(tiff: bytes) -> int:
+    """Read the offset field of the second 16-byte MP entry, relative to TIFF."""
+    endian = {b"MM": ">", b"II": "<"}.get(tiff[:2])
+    if endian is None:
+        return 0
+    directory = struct.unpack_from(f"{endian}I", tiff, 4)[0]
+    count = struct.unpack_from(f"{endian}H", tiff, directory)[0]
+    for index in range(count):
+        position = directory + 2 + index * 12
+        tag, _, _, offset = struct.unpack_from(f"{endian}HHII", tiff, position)
+        if tag == 0xB002 and offset:
+            return struct.unpack_from(f"{endian}I", tiff, offset + 16 + 8)[0]
+    return 0
+
+
+def _split_mpf_container(data: bytes) -> tuple[bytes, bytes]:
+    """Split at the second MP entry, or return the entire input and an empty gainmap."""
+    for marker, start, payload in _header_segments(data):
+        if marker != APP2 or not payload.startswith(MPF_LABEL):
+            continue
+        try:
+            offset = _second_image_offset(payload[len(MPF_LABEL) :])
+        except struct.error:
+            break
+        split = start + len(MPF_LABEL) + offset
+        if offset and split < len(data):
+            return data[:split], data[split:]
+        break
+    return data, b""
+
+
+def decode_jpeg_streams(
+    primary: bytes, gainmap: bytes, *, preserve_gray: bool
+) -> tuple[np.ndarray, np.ndarray]:
+    if not gainmap:
+        raise ValueError("No gainmap found in container (MPF missing or invalid).")
+    with warnings.catch_warnings():
+        warnings.filterwarnings(
+            "ignore",
+            message="Image appears to be a malformed MPO file",
+            category=UserWarning,
+        )
+        with Image.open(io.BytesIO(primary)) as base:
+            rgb = np.array(base.convert("RGB"))
+        with Image.open(io.BytesIO(gainmap)) as gain:
+            if preserve_gray and gain.mode == "L":
+                return rgb, np.array(gain)[..., None]
+            return rgb, np.array(gain.convert("RGB"))
+
+
+def normalize_to_uint8(img_arr: np.ndarray, bit_depth: int | None = None) -> np.ndarray:
+    """Scale floats or integer codes to uint8. Unspecified uint16 depth defaults to 16."""
     img_arr = np.asarray(img_arr)
     if img_arr.dtype == np.uint8:
         return img_arr
-    if np.issubdtype(img_arr.dtype, np.floating):
-        arr32 = np.clip(np.asarray(img_arr, dtype=np.float32), 0.0, 1.0)
-        return float32_to_uint8(arr32)
-    if img_arr.dtype == np.uint16:
-        depth = 16 if bit_depth is None else bit_depth
-        return float32_to_uint8(uint16_to_float32(img_arr, depth))
-    raise TypeError(f"JPEG input must be uint8, uint16 or float, got {img_arr.dtype}.")
+    depth = 16 if bit_depth is None else bit_depth
+    return float32_to_uint8(samples_to_float32(img_arr, depth))
 
 
 def encode_jpeg(img_arr: np.ndarray, quality: int = 100) -> bytes:
@@ -71,15 +167,13 @@ def encode_jpeg(img_arr: np.ndarray, quality: int = 100) -> bytes:
         elif img_arr.shape[2] == 4:
             img_arr = img_arr[:, :, :3]
 
-    # jpeg_encode rejects non-contiguous input (e.g. the alpha-drop slice
-    # above, or transposed/flipped caller arrays).
     img_arr = np.ascontiguousarray(img_arr)
 
     return jpeg_encode(img_arr, level=quality, subsampling="444")
 
 
 def build_segment(marker: int, payload: bytes) -> bytes:
-    """Build a JPEG marker segment: marker, length (incl. itself), payload."""
+    """Build a JPEG marker segment including its two-byte length field."""
     if len(payload) > _MAX_SEGMENT_PAYLOAD:
         raise ValueError(
             f"JPEG segment payload too large: {len(payload)} > {_MAX_SEGMENT_PAYLOAD}"
@@ -144,7 +238,7 @@ def build_mpf_minimal_payload(num_images: int) -> bytes:
     )
     return b"".join(
         [
-            _MPF_SIG,
+            MPF_LABEL,
             _MPF_TIFF_HEADER,
             struct.pack(">H", 2),  # tag count
             ifd,
@@ -175,13 +269,40 @@ def build_mpf_payload(
     )
     return b"".join(
         [
-            _MPF_SIG,
+            MPF_LABEL,
             _MPF_TIFF_HEADER,
             struct.pack(">H", 3),  # tag count
             ifd,
             struct.pack(">I", 0),  # no next IFD
             entries,
         ]
+    )
+
+
+def encode_gainmap_stream(data: GainmapPayload, quality: int, metadata: bytes) -> bytes:
+    plane = data.gainmap
+    jpeg = encode_jpeg(normalize_to_uint8(plane.data, plane.bit_depth), quality)
+    return insert_segments(
+        jpeg,
+        [
+            build_segment(APP2, build_mpf_minimal_payload(2)),
+            metadata,
+            *build_icc_segments(data.gainmap_icc),
+        ],
+    )
+
+
+def encode_mpf_container(
+    data: GainmapPayload, quality: int, gainmap_stream: bytes, primary_metadata: bytes
+) -> bytes:
+    base = data.baseline
+    return assemble_mpf_file(
+        primary_jpeg=encode_jpeg(
+            normalize_to_uint8(base.data, base.bit_depth), quality
+        ),
+        gainmap_stream=gainmap_stream,
+        segments_before_mpf=[primary_metadata],
+        segments_after_mpf=build_icc_segments(base.icc_profile),
     )
 
 

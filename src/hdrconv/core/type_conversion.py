@@ -1,14 +1,4 @@
-"""Strict, deterministic conversions between float32 and integer samples.
-
-The conventions here are intentionally narrow:
-
-- float32 samples are always in ``[0, 1]``, finite, and exactly ``float32``;
-- integer samples are ``uint8`` or ``uint16`` with an explicit bit depth;
-- quantization uses ``numpy.rint`` (round-half-to-even).
-
-These helpers are shared by the conversion and I/O layers so that rounding,
-clipping and validation behave the same everywhere.
-"""
+"""Convert normalised float32 samples to and from integer codes, rounding ties to even."""
 
 from __future__ import annotations
 
@@ -41,8 +31,6 @@ def _validate_bitdepth(bitdepth: int) -> int:
 def float32_to_uint8(arr: np.ndarray) -> np.ndarray:
     """Quantize float32 samples in ``[0, 1]`` to uint8 codes."""
     arr = _validate_float01(arr)
-    if arr.size == 0:
-        return arr.astype(np.uint8)
     return np.rint(arr * np.float32(255.0)).astype(np.uint8)
 
 
@@ -58,8 +46,6 @@ def float32_to_uint16(arr: np.ndarray, bitdepth: int) -> np.ndarray:
     """Quantize float32 samples in ``[0, 1]`` to ``bitdepth``-bit uint16 codes."""
     bitdepth = _validate_bitdepth(bitdepth)
     arr = _validate_float01(arr)
-    if arr.size == 0:
-        return arr.astype(np.uint16)
     max_val = np.float32((1 << bitdepth) - 1)
     return np.rint(arr * max_val).astype(np.uint16)
 
@@ -78,9 +64,27 @@ def uint16_to_float32(arr: np.ndarray, bitdepth: int) -> np.ndarray:
     return arr.astype(np.float32) / np.float32((1 << bitdepth) - 1)
 
 
+def samples_to_float32(arr: np.ndarray, bit_depth: int | None = None) -> np.ndarray:
+    """Normalise uint8, uint16 or float samples to float32 in ``[0, 1]``.
+
+    Only uint16 requires an explicit bit depth. Float samples are clipped.
+    """
+    arr = np.asarray(arr)
+    if arr.dtype == np.uint8:
+        return uint8_to_float32(arr)
+    if arr.dtype == np.uint16:
+        if bit_depth is None:
+            raise ValueError("bit_depth is required for uint16 samples")
+        return uint16_to_float32(arr, bit_depth)
+    if np.issubdtype(arr.dtype, np.floating):
+        return np.clip(np.asarray(arr, dtype=np.float32), 0.0, 1.0)
+    raise TypeError(f"unsupported sample dtype: {arr.dtype}")
+
+
 __all__ = [
     "float32_to_uint8",
     "float32_to_uint16",
+    "samples_to_float32",
     "uint8_to_float32",
     "uint16_to_float32",
 ]

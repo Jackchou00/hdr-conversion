@@ -1,39 +1,35 @@
-"""Core data types and strict sample conversions for HDR conversion.
+"""Image representations and sample conversions."""
 
-This module contains the data structures shared across the library
-for representing HDR images, gainmaps, and associated metadata, plus strict
-helpers for converting between float32 and integer samples.
-
-Public Types:
-    - `Image`: Array with explicit color and sample metadata
-    - `GainmapImage`: ISO 21496-1 gainmap container
-    - `GainmapMetadata`: Gainmap transformation parameters
-    - `AppleHeicData`: Apple HEIC gainmap container
-
-Sample conversions:
-    - `float32_to_uint8` / `uint8_to_float32`
-    - `float32_to_uint16` / `uint16_to_float32`
-"""
-
-from .image import Image, Primaries, Transfer, Usage
+from .image import ColourImage, Primaries, Transfer
 from .type_conversion import (
     float32_to_uint8,
     float32_to_uint16,
+    samples_to_float32,
     uint8_to_float32,
     uint16_to_float32,
 )
-from .types import AppleHeicData, GainmapImage, GainmapMetadata
+from .types import (
+    DEFAULT_GAINMAP_OFFSET,
+    AppleHeicData,
+    EncodedImage,
+    GainmapMetadata,
+    GainmapPayload,
+    GainmapPlane,
+)
 
 __all__ = [
+    "DEFAULT_GAINMAP_OFFSET",
     "AppleHeicData",
-    "GainmapImage",
+    "ColourImage",
+    "EncodedImage",
     "GainmapMetadata",
-    "Image",
+    "GainmapPayload",
+    "GainmapPlane",
     "Primaries",
     "Transfer",
-    "Usage",
     "float32_to_uint8",
     "float32_to_uint16",
+    "samples_to_float32",
     "uint8_to_float32",
     "uint16_to_float32",
 ]

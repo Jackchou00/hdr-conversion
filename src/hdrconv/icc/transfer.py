@@ -4,43 +4,17 @@ from typing import Any
 
 import numpy as np
 
-
-def _u32(data: bytes, offset: int) -> int:
-    return struct.unpack(">I", data[offset : offset + 4])[0]
+from ._profile import decode_tags, s15f16
 
 
 def _u16(data: bytes, offset: int) -> int:
-    return struct.unpack(">H", data[offset : offset + 2])[0]
-
-
-def _s15f16(data: bytes, offset: int) -> float:
-    return struct.unpack(">i", data[offset : offset + 4])[0] / 65536.0
-
-
-def _u8f8(data: bytes, offset: int) -> float:
-    return struct.unpack(">H", data[offset : offset + 2])[0] / 256.0
-
-
-def _ascii(data: bytes, offset: int, length: int) -> str:
-    return (
-        data[offset : offset + length].decode("ascii", errors="replace").rstrip("\x00")
-    )
-
-
-def _read_icc_bytes(icc_source: bytes | str | Path) -> tuple[bytes, str]:
-    if isinstance(icc_source, bytes):
-        return icc_source, "<bytes>"
-
-    path = Path(icc_source)
-    return path.read_bytes(), path.name
+    return struct.unpack_from(">H", data, offset)[0]
 
 
 def _parse_curv(data: bytes, offset: int, size: int) -> dict[str, Any]:
-    count = _u32(data, offset + 8)
-    if count == 0:
-        return {"type": "curv", "count": 0, "values": []}
+    count = struct.unpack_from(">I", data, offset + 8)[0]
     if count == 1:
-        return {"type": "curv", "count": 1, "gamma": _u8f8(data, offset + 12)}
+        return {"type": "curv", "count": 1, "gamma": _u16(data, offset + 12) / 256.0}
     values = [_u16(data, offset + 12 + i * 2) / 65535.0 for i in range(count)]
     return {"type": "curv", "count": count, "values": values}
 
@@ -49,33 +23,12 @@ def _parse_para(data: bytes, offset: int, size: int) -> dict[str, Any]:
     func_type = _u16(data, offset + 8)
     param_counts = {0: 1, 1: 3, 2: 4, 3: 5, 4: 7}
     count = param_counts.get(func_type, 0)
-    params = [_s15f16(data, offset + 12 + i * 4) for i in range(count)]
+    params = [s15f16(data, offset + 12 + index * 4) for index in range(count)]
     return {"type": "para", "function_type": func_type, "params": params}
 
 
 def decode_icc(icc_source: bytes | str | Path) -> dict[str, Any]:
-    data, file_name = _read_icc_bytes(icc_source)
-    result = {"file_name": file_name}
-
-    tag_count = _u32(data, 128)
-    result["tag_count"] = tag_count
-    result["tag_data"] = {}
-
-    for i in range(tag_count):
-        off = 132 + i * 12
-        sig = _ascii(data, off, 4)
-        data_off = _u32(data, off + 4)
-        data_size = _u32(data, off + 8)
-        tag_type = data[data_off : data_off + 4]
-
-        if tag_type == b"curv":
-            result["tag_data"][sig] = _parse_curv(data, data_off, data_size)
-        elif tag_type == b"para":
-            result["tag_data"][sig] = _parse_para(data, data_off, data_size)
-        else:
-            result["tag_data"][sig] = None  # ignore other types
-
-    return result
+    return decode_tags(icc_source, {b"curv": _parse_curv, b"para": _parse_para})
 
 
 def _linearize_array_with_icc_para(trc_dict, img_array):
@@ -125,29 +78,17 @@ def _linearize_array_with_icc_curv(trc_dict, img_array):
 def linearize_array_with_icc(
     icc_file: bytes | str | Path, img_array: np.ndarray
 ) -> np.ndarray:
-    """Linearize an sRGB-encoded image array using ICC TRC curves.
+    """Apply the first usable ICC tone curve (red, green, then blue) to all channels.
 
-    Args:
-        icc_file: ICC profile as bytes, file path, or Path object.
-        img_array: Input image array, float32 in [0, 1].
-
-    Returns:
-        Linearized image array, float32.
+    This assumes a shared curve and returns linear float32 samples.
     """
-    # Intentional design: use only the first usable TRC (rTRC > gTRC > bTRC)
-    # and apply it uniformly to all channels.  This is correct for profiles
-    # where all channels share the same TRC (the common case), and avoids
-    # per-channel splitting complexity.
-    # TODO: Support per-channel TRC for profiles with distinct r/g/b curves.
-    result = decode_icc(icc_file)
-    tag_data = result["tag_data"]
+    tag_data = decode_icc(icc_file)["tag_data"]
     errors = []
     for sig in ("rTRC", "gTRC", "bTRC"):
         if sig not in tag_data:
             errors.append(f"{sig}: tag missing")
             continue
         trc = tag_data[sig]
-        # decode_icc stores tags of unhandled types as None.
         if trc is None:
             errors.append(f"{sig}: unsupported TRC type")
             continue
